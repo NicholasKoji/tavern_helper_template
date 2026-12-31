@@ -230,6 +230,10 @@ try {
               : [{ ...base, 标题: '散场之后', 初始情境: '宾客已经散去，有人在门边等车。', 在场角色: names }],
           });
         }
+        if (options.generation_id.startsWith('human-revision-protagonist-') && options.json_schema) {
+          window.__protagonistFields = options.json_schema.value.properties.可采用.required;
+          return JSON.stringify({ 结论: '只给了说明', 可采用: {} });
+        }
         if (options.generation_id.startsWith('human-revision-protagonist-'))
           return JSON.stringify({
             结论: '回到老城的第二年，她开始学着独立经营照相馆。',
@@ -479,6 +483,7 @@ try {
   await capturePeople('first');
   await button('根据人设生成').click();
   await page.getByRole('dialog').waitFor();
+  assert.ok((await page.evaluate(() => window.__protagonistFields)).includes('身份与位置'));
   assert.match(await page.evaluate(() => window.__requests.at(-1).ordered_prompts[1].content), /外地读完大学/);
   await button('采用此建议').click();
   assert.match(await people.locator('.hero').innerText(), /江晚[\s\S]*照相馆店主/);
@@ -521,7 +526,7 @@ try {
   await visit('编辑器');
   assert.equal(await page.getByRole('switch').isChecked(), true);
   await button('下一步 · 开场').click();
-  assert.equal(await page.evaluate(() => window.__requests.length), beforeNav + 4);
+  assert.equal(await page.evaluate(() => window.__requests.length), beforeNav + 5);
   await button('挑选开场').click();
   await page.locator('.choice').first().waitFor();
   assert.equal(await page.locator('.choice').count(), 3);

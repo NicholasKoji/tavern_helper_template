@@ -323,8 +323,8 @@
         <script>
         const world_config_revision = 'human-revision-opening-v3';
         const world_config_urls = [
-          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.0/dist/人间修订中/界面/世界配置/index.html',
-          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.0/dist/人间修订中/界面/世界配置/index.html',
+          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.0-ui1/dist/人间修订中/界面/世界配置/index.html',
+          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.0-ui1/dist/人间修订中/界面/世界配置/index.html',
         ];
         const mount_remote_html = html => {
           const parsed = new DOMParser().parseFromString(html, 'text/html');

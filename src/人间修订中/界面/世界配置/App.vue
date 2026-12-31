@@ -1205,7 +1205,7 @@ async function askWorld(message: string, recent: WorldExchange[]) {
   }
 }
 
-function suggestionSchema() {
+function suggestionSchema(fields: readonly string[]) {
   return {
     name: 'human_revision_interview_suggestion',
     description: '创作访谈 AI 整理结果',
@@ -1217,7 +1217,12 @@ function suggestionSchema() {
         结论: { type: 'string' },
         理由: { type: 'string' },
         可执行约束: { type: 'array', items: { type: 'string' } },
-        可采用: { type: 'object', additionalProperties: { type: 'string' } },
+        可采用: {
+          type: 'object',
+          additionalProperties: false,
+          properties: Object.fromEntries(fields.map(key => [key, { type: 'string' }])),
+          required: [...fields],
+        },
       },
       required: ['结论', '理由', '可执行约束', '可采用'],
     },
@@ -1278,6 +1283,7 @@ async function requestStructuredJson(
   userInput: string,
   generationId: string,
   schema: () => Record<string, unknown>,
+  validate?: (parsed: Record<string, unknown>) => void,
 ): Promise<Record<string, unknown>> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1294,6 +1300,7 @@ async function requestStructuredJson(
       if (!text.trim()) throw new Error('AI 返回为空');
       const parsed = parseJsonLoose(text) as Record<string, unknown>;
       if (!parsed || typeof parsed !== 'object') throw new Error('AI 返回结构无效');
+      validate?.(parsed);
       return parsed;
     } catch (error) {
       lastError = error;
@@ -1306,12 +1313,35 @@ async function requestStructuredJson(
   throw new Error(lastError instanceof Error ? lastError.message : String(lastError));
 }
 
-async function requestJson(prompt: string, userInput: string, generationId: string): Promise<AiPayload> {
+async function requestJson(
+  prompt: string,
+  userInput: string,
+  generationId: string,
+  fields: readonly string[],
+): Promise<AiPayload> {
+  // 部分模型把没有显式 properties 的可采用对象约束成 {}。列出本轮允许的字段，空结果用普通 JSON 重试一次。
+  let values: Record<string, string> = {};
   const parsed = (await requestStructuredJson(
-    suggestionPrompts(prompt),
+    suggestionPrompts(
+      prompt +
+        '\n可采用必须是对象，每个键下填写字符串。没有依据的字段填空字符串，不要省略整个对象。格式：' +
+        JSON.stringify({ 可采用: Object.fromEntries(fields.map(key => [key, ''])) }),
+    ),
     userInput,
     generationId,
-    suggestionSchema,
+    () => suggestionSchema(fields),
+    result => {
+      const source = result.可采用 && typeof result.可采用 === 'object' ? result.可采用 : result;
+      values = Object.fromEntries(
+        Object.entries(source)
+          .filter(
+            ([key, value]) =>
+              fields.includes(key) && (typeof value === 'string' || typeof value === 'number') && String(value).trim(),
+          )
+          .map(([key, value]) => [key, String(value).trim()]),
+      );
+      if (!Object.keys(values).length) throw new Error('AI 没有返回可填写的字段，请重新生成。');
+    },
   )) as AiPayload;
   return {
     结论: String(parsed.结论 ?? '').trim(),
@@ -1319,14 +1349,7 @@ async function requestJson(prompt: string, userInput: string, generationId: stri
     可执行约束: Array.isArray(parsed.可执行约束)
       ? parsed.可执行约束.map(item => String(item).trim()).filter(Boolean)
       : [],
-    可采用:
-      parsed.可采用 && typeof parsed.可采用 === 'object'
-        ? Object.fromEntries(
-            Object.entries(parsed.可采用)
-              .map(([key, value]) => [key, String(value).trim()])
-              .filter(([, value]) => value),
-          )
-        : {},
+    可采用: values,
   };
 }
 
@@ -1346,7 +1369,7 @@ function buildCompositePrompt(
 }
 
 function buildProtagonistPrompt(fields: string[]): string {
-  return `【任务】\n根据酒馆当前人设与已确认访谈内容，生成一份可直接用于文字 RPG 的完整主角档案整理结果。结果先供玩家预览，不直接覆盖表单。\n\n【当前人设】\n${JSON.stringify(protagonistPromptContext().当前人设, null, 2)}\n\n【世界上下文与当前人物草稿】\n${JSON.stringify(protagonistPromptContext(), null, 2)}\n\n【必须覆盖的主角字段】\n${fields.map(field => `- ${field}`).join('\n')}\n\n【信息优先级】\n1. 玩家在当前页面手写的明确内容最高；这些非空字段不得被改写、扩写或替换。\n2. 人设说明中的明确事实其次；不得把没有依据的推测写成事实。\n3. 世界草稿用于推断能影响当前 RP 的身份、追求、处境与声音；故事起始日期只读取玩家填写值，不得自行生成。\n4. 没有依据的字段保持空白，不为了完整而编造。\n\n【输出约束】\n- 只返回上面列出的字段名，不返回姓名字段；姓名使用当前酒馆人设名称，不新增重复输入。\n- 可采用对象的键只能是这些字段名；空字段可以省略，但有依据时应给出完整档案建议。\n- 每个值都应是能执行的角色设定，不要只堆形容词；外貌四项分别写面容气质、身高、体型、身体特征。穿着字段分别填写上装、下装、内衣、袜子、鞋子、配饰。\n- 不要返回私密状态；私密状态只能通过专用按钮单独生成。\n- 只输出 JSON：结论、理由、可执行约束、可采用。`;
+  return `【任务】\n根据酒馆当前人设与已确认访谈内容，生成一份可直接用于文字 RPG 的完整主角档案整理结果。结果先供玩家预览，不直接覆盖表单。\n\n【当前人设】\n${JSON.stringify(protagonistPromptContext().当前人设, null, 2)}\n\n【世界上下文与当前人物草稿】\n${JSON.stringify(protagonistPromptContext(), null, 2)}\n\n【必须覆盖的主角字段】\n${fields.map(field => `- ${field}`).join('\n')}\n\n【信息优先级】\n1. 玩家在当前页面手写的明确内容最高；这些非空字段不得被改写、扩写或替换。\n2. 人设说明中的明确事实其次；不得把没有依据的推测写成事实。\n3. 世界草稿用于推断能影响当前 RP 的身份、追求、处境与声音；故事起始日期只读取玩家填写值，不得自行生成。\n4. 没有依据的字段保持空白，不为了完整而编造。\n\n【输出约束】\n- 只返回上面列出的字段名，不返回姓名字段；姓名使用当前酒馆人设名称，不新增重复输入。\n- 可采用对象的键只能是这些字段名；没有依据的字段填空字符串，结合当地生活为主角构思合理的身份与位置。\n- 每个值都应是能执行的角色设定，不要只堆形容词；外貌四项分别写面容气质、身高、体型、身体特征。穿着字段分别填写上装、下装、内衣、袜子、鞋子、配饰。\n- 不要返回私密状态；私密状态只能通过专用按钮单独生成。\n- 只输出 JSON：结论、理由、可执行约束、可采用。`;
 }
 
 function buildBulkPrompt(layer: LayerId) {
@@ -1373,6 +1396,7 @@ async function requestAiDescriptor(descriptor: AiFieldDescriptor) {
       buildFieldPrompt(descriptor, descriptor.read()),
       `请给出“${descriptor.title}”的可预览建议。`,
       `human-revision-interview-${descriptor.id}-${Date.now()}`,
+      [descriptor.id],
     );
     aiPreview.value = {
       target: descriptor.id,
@@ -1405,6 +1429,7 @@ async function requestLocationAi() {
       `为文字 RP 设计一组相互包含的三级起始地点。一级为大区域，二级为其中的片区，三级为其中具体落脚点。严格保留已有非空地点，结合时代、地理和人物日常活动生成其余部分。已填上下文：${JSON.stringify(contextSnapshot(false))}。当前地点：${JSON.stringify(current)}。只输出 JSON：结论、理由、可执行约束、可采用。可采用必须含 opening.location.1、opening.location.2、opening.location.3 三个非空字符串。`,
       '请一起设计完整的三级起始地点。',
       `human-revision-location-${Date.now()}`,
+      ['opening.location.1', 'opening.location.2', 'opening.location.3'],
     );
     const values = Object.fromEntries(
       keys.map((key, index) => [
@@ -1448,6 +1473,7 @@ async function requestProtagonistAi() {
       buildProtagonistPrompt(fields),
       '请根据当前人设生成主角档案的可预览整理结果。',
       `human-revision-protagonist-${Date.now()}`,
+      fields,
     );
     aiPreview.value = {
       target: 'protagonist',
@@ -1486,6 +1512,7 @@ async function requestCharacterAi(index: number) {
       ),
       '请给出这个重要角色的可预览整理结果。',
       `human-revision-character-${index}-${Date.now()}`,
+      fields,
     );
     aiPreview.value = {
       target: descriptor.id,
@@ -1659,6 +1686,7 @@ async function completeRemaining(requestLayer: LayerId) {
       buildBulkPrompt(requestLayer),
       '请只补全当前层空白项，并返回可预览结果。',
       `human-revision-bulk-${Date.now()}`,
+      allowedKeys,
     );
     aiPreview.value = {
       target: 'bulk',
