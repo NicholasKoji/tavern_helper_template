@@ -1,507 +1,296 @@
 <template>
-  <div class="layer-container">
-    <div class="layer-banner">
-      <div class="banner-badge">04 · 角色与关系</div>
-      <h2 class="banner-title">主角与重要登场人物</h2>
-      <p class="banner-desc">设定主角与关键人物的身份定位、性格反差与核心动机。</p>
-    </div>
-
-    <!-- 主角档案卡 -->
-    <article class="character-dossier-card protagonist-card">
-      <header class="card-head">
-        <div class="head-left">
-          <span class="head-seal">主角</span>
-          <div class="head-title-wrap">
-            <h3 class="head-name">{{ protagonistName || '当前酒馆玩家角色' }}</h3>
-            <span class="head-role-tag">{{ form.主角.身份与位置 || '身份未指定' }}</span>
+  <section aria-label="人物设定" class="people" ref="top">
+    <div v-show="!editing">
+      <div v-show="!previewing" class="hero">
+        <div class="field-heading">
+          <div class="identity">
+            <span>主角</span>
+            <h2>{{ protagonistName || '酒馆人设' }}</h2>
           </div>
-        </div>
-
-        <div class="head-actions">
-          <button
-            v-if="form.主角.启用"
-            class="ai-assist-btn"
-            :class="{ 'is-busy': aiBusyKey === 'protagonist' }"
-            type="button"
-            :disabled="Boolean(aiBusyKey)"
-            @click="$emit('assistProtagonist')"
+          <label class="check"
+            ><input v-model="form.主角.启用" type="checkbox" role="switch" :disabled="!!aiBusyKey" />主角入场</label
           >
-            <Sparkles :size="13" />
-            <span>{{ aiBusyKey === 'protagonist' ? '人设生成中…' : '根据人设生成' }}</span>
+        </div>
+        <template v-if="form.主角.启用">
+          <p v-if="heroInfo" class="job">{{ heroInfo }}</p>
+          <p v-if="form.主角.追求" class="motivation">{{ form.主角.追求 }}</p>
+          <p v-else-if="form.主角.性格主色" class="motivation">{{ form.主角.性格主色 }}</p>
+          <p v-else-if="!heroInfo" class="hint">沿用当前酒馆人设，结合世界背景整理档案。</p>
+          <div class="profile-actions">
+            <button type="button" class="btn-soft" :disabled="!!aiBusyKey" @click="$emit('assistProtagonist')">
+              <Sparkles :size="16" />{{ aiBusyKey === 'protagonist' ? '生成中…' : '根据人设生成' }}
+            </button>
+            <button type="button" :disabled="!!aiBusyKey" @click="edit('')"><Pencil :size="15" />编辑档案</button>
+          </div>
+        </template>
+        <p v-else class="hint">主角暂不入场，档案会保留在草稿里。</p>
+      </div>
+      <div v-show="!previewing" ref="roster" class="roster">
+        <div class="field-heading">
+          <h3>
+            其他人物 <small v-if="form.重要角色.length">{{ form.重要角色.length }} 位</small>
+          </h3>
+          <button type="button" class="text-action" :disabled="!!aiBusyKey || form.重要角色.length >= 32" @click="add">
+            <Plus :size="16" />手动添加
           </button>
-
-          <label class="switch-toggle" title="是否启用主角作为正文人物">
-            <input v-model="form.主角.启用" type="checkbox" role="switch" />
-            <span class="switch-slider"></span>
-          </label>
         </div>
-      </header>
-
-      <div v-if="!form.主角.启用" class="disabled-notice">
-        <CircleAlert :size="15" />
-        <span>已停用主角设定：本次将以无预设身份或纯观察者视角展开，下方主角档案不写入。</span>
-      </div>
-
-      <div v-else class="card-form-grid">
-        <div class="field-row-3">
-          <div class="form-item">
-            <label class="form-label">性别</label>
-            <input v-model="form.主角.性别" type="text" class="dossier-input" placeholder="可留空，如：女 / 男" />
-          </div>
-          <div class="form-item">
-            <label class="form-label">年龄</label>
-            <input
-              :value="form.主角.年龄"
-              type="text"
-              inputmode="numeric"
-              class="dossier-input"
-              placeholder="例如：24"
-              @input="onProtagonistAgeInput"
-            />
-          </div>
-          <div class="form-item">
-            <label class="form-label">身份阶层</label>
-            <input
-              v-model="form.主角.身份与位置"
-              type="text"
-              class="dossier-input"
-              placeholder="例如：旧书店年轻店主 / 档案馆二级调查员"
-            />
-          </div>
-        </div>
-
-        <div class="field-row-2">
-          <div class="form-item">
-            <label class="form-label">核心诉求 / 目标</label>
-            <input
-              v-model="form.主角.追求"
-              type="text"
-              class="dossier-input"
-              placeholder="例如：追查失踪亲属的下落 / 在城区边缘站稳脚跟"
-            />
-          </div>
-          <div class="form-item">
-            <label class="form-label">性格底色 / 反差特质</label>
-            <input
-              v-model="form.主角.性格主色"
-              type="text"
-              class="dossier-input"
-              placeholder="例如：外表温和克制，涉及底线时极度执拗且具控制欲"
-            />
-          </div>
-        </div>
-
-        <div class="field-row-2">
-          <div class="form-item">
-            <label class="form-label">表层性格与言行举止</label>
-            <input
-              v-model="form.主角.性格与声音"
-              type="text"
-              class="dossier-input"
-              placeholder="例如：说话习惯简洁，语气克制冷静，鲜少表露情绪波动"
-            />
-          </div>
-          <div class="form-item">
-            <label class="form-label">补充背景与细节特征</label>
-            <input
-              v-model="form.主角.补充设定"
-              type="text"
-              class="dossier-input"
-              placeholder="例如：左手食指有陈旧伤痕；随身携带一枚无字铜质怀表"
-            />
-          </div>
-        </div>
-
-        <!-- 外貌折叠面板 -->
-        <details class="appearance-panel" :open="hasProtagonistAppearance">
-          <summary class="appearance-summary">
-            <span class="summary-title">
-              <Eye :size="14" />
-              <span>外貌与身形特征（点击展开/折叠）</span>
-            </span>
-            <span class="summary-status">{{ hasProtagonistAppearance ? '已填写细节' : '可留空或补充' }}</span>
-          </summary>
-          <div class="appearance-grid">
-            <div class="form-item">
-              <label class="form-label">身高比例</label>
-              <input v-model="form.主角.外貌.身高" type="text" class="dossier-input" placeholder="如：168cm / 修长" />
-            </div>
-            <div class="form-item">
-              <label class="form-label">体型线条</label>
-              <input v-model="form.主角.外貌.体型" type="text" class="dossier-input" placeholder="如：清瘦、骨节分明" />
-            </div>
-            <div class="form-item">
-              <label class="form-label">面容气质</label>
-              <input
-                v-model="form.主角.外貌.面容气质"
-                type="text"
-                class="dossier-input"
-                placeholder="如：黑发及肩，眼神带着常年熬夜的倦怠感"
-              />
-            </div>
-            <div class="form-item">
-              <label class="form-label">身体特征</label>
-              <input
-                v-model="form.主角.外貌.身体特征"
-                type="text"
-                class="dossier-input"
-                placeholder="如：右腕戴着一串褪色的黄铜钥匙"
-              />
-            </div>
-          </div>
-        </details>
-
-        <details class="appearance-panel" :open="hasClothing(form.主角.穿着)">
-          <summary class="appearance-summary">
-            <span class="summary-title">
-              <Shirt :size="14" />
-              <span>穿着（点击展开/折叠）</span>
-            </span>
-            <span class="summary-status">{{ hasClothing(form.主角.穿着) ? '已填写细节' : '配饰默认无' }}</span>
-          </summary>
-          <div class="appearance-grid clothing-grid">
-            <ClothingField v-model="form.主角.穿着.上装" label="上装" placeholder="如：浅色衬衫" />
-            <ClothingField v-model="form.主角.穿着.下装" label="下装" placeholder="如：深色长裤" />
-            <ClothingField v-model="form.主角.穿着.内衣" label="内衣" placeholder="可留空" />
-            <ClothingField v-model="form.主角.穿着.袜子" label="袜子" placeholder="可留空" />
-            <ClothingField v-model="form.主角.穿着.鞋子" label="鞋子" placeholder="如：旧皮靴" />
-            <ClothingField v-model="form.主角.穿着.配饰" label="配饰" placeholder="无" />
-          </div>
-        </details>
-
-        <PrivateStatusPanel
-          title="私密状态"
-          :status="form.主角.私密状态"
-          :gender="form.主角.性别"
-          :is-busy="aiBusyKey === 'protagonist.private-status'"
-          :is-any-ai-busy="Boolean(aiBusyKey)"
-          :disabled="!hasPrivateStatusGender(form.主角.性别)"
-          :disabled-message="hasPrivateStatusGender(form.主角.性别) ? '' : '请先将性别明确填写为女或男。'"
-          @generate="$emit('assistPrivateStatus', 'protagonist.private-status')"
-          @clear="$emit('clearPrivateStatus', 'protagonist.private-status')"
-        />
-      </div>
-    </article>
-
-    <!-- 重要角色 (NPC 序列) -->
-    <div class="npc-section-header">
-      <div class="npc-header-copy">
-        <h3 class="npc-section-title">重要登场角色 (NPC)</h3>
-        <p class="npc-section-desc">登记第一幕的核心互动人物；未填写姓名的空卡将不会导入正文。</p>
-      </div>
-      <button class="add-role-btn" type="button" @click="$emit('addCharacter')">
-        <Plus :size="14" stroke-width="2.2" />
-        <span>添加重要角色</span>
-      </button>
-    </div>
-
-    <div v-if="!form.重要角色.length" class="empty-npc-banner">
-      <Users :size="20" class="empty-icon" />
-      <div>
-        <strong class="empty-title">尚未登记特定重要角色</strong>
-        <p class="empty-desc">可预设特定的羁绊或对立角色；若不预设，将由世界观背景按需自然登场。</p>
+        <button
+          v-for="(p, i) in form.重要角色"
+          :key="p.localId"
+          type="button"
+          class="member"
+          :disabled="!!aiBusyKey"
+          :aria-label="'编辑' + (p.姓名 || '人物 ' + (i + 1))"
+          @click="edit(p.localId)"
+        >
+          <span class="member-heading"
+            ><strong>{{ p.姓名 || '未命名人物 ' + (i + 1) }}</strong
+            ><small>{{ brief(p) }}</small></span
+          >
+          <span v-if="p.关系定位" class="relation">{{ p.关系定位 }}</span>
+          <ChevronRight :size="17" />
+        </button>
+        <p v-if="nameError" class="error" role="alert">{{ nameError }}</p>
       </div>
     </div>
-
-    <div v-else class="npc-cards-list">
-      <article
-        v-for="(character, index) in form.重要角色"
-        :key="character.localId"
-        class="character-dossier-card npc-card"
-      >
-        <header class="card-head">
-          <div class="head-left">
-            <span class="head-seal npc-seal">NPC {{ index + 1 }}</span>
-            <div class="head-title-wrap">
-              <h3 class="head-name">{{ character.姓名 || `未命名角色 ${index + 1}` }}</h3>
-              <span class="head-role-tag">{{ character.关系定位 || '关系未指定' }}</span>
-            </div>
-          </div>
-
-          <div class="head-actions">
-            <button
-              class="ai-assist-btn"
-              :class="{ 'is-busy': aiBusyKey === `character:${index}` }"
-              type="button"
-              :disabled="Boolean(aiBusyKey)"
-              @click="$emit('assistCharacter', index)"
-            >
-              <Sparkles :size="13" />
-              <span>{{ aiBusyKey === `character:${index}` ? '生成中…' : 'AI 补全' }}</span>
-            </button>
-            <button
-              class="del-role-btn"
-              type="button"
-              :aria-label="`删除角色 ${index + 1}`"
-              @click="$emit('removeCharacter', index)"
-            >
-              <Trash2 :size="15" />
-            </button>
-          </div>
-        </header>
-
-        <div class="card-form-grid">
-          <div class="field-row-3">
-            <div class="form-item">
-              <label class="form-label">姓名</label>
-              <input v-model="character.姓名" type="text" class="dossier-input" placeholder="如：林澈" />
-            </div>
-            <div class="form-item">
-              <label class="form-label">性别</label>
-              <input v-model="character.性别" type="text" class="dossier-input" placeholder="如：男 / 女" />
-            </div>
-            <div class="form-item">
-              <label class="form-label">年龄</label>
-              <input
-                :value="character.年龄"
-                type="text"
-                inputmode="numeric"
-                class="dossier-input"
-                placeholder="例如：31"
-                @input="onCharacterAgeInput(character, $event)"
-              />
-            </div>
-          </div>
-
-          <div class="field-row-3 npc-profile-row">
-            <div class="form-item">
-              <label class="form-label">身份</label>
-              <input v-model="character.身份" type="text" class="dossier-input" placeholder="如：档案馆调查员" />
-            </div>
-            <div class="form-item">
-              <label class="form-label">与主角的关系定位</label>
-              <input v-model="character.关系定位" type="text" class="dossier-input" placeholder="如：长期熟客" />
-            </div>
-            <div class="form-item favorability-item">
-              <div class="favorability-label-row">
-                <label class="form-label" :for="`favorability-${character.localId}`">好感度</label>
-                <output class="favorability-value">{{ character.好感度 }}</output>
-              </div>
-              <input
-                :id="`favorability-${character.localId}`"
-                v-model.number="character.好感度"
-                class="favorability-range"
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                :aria-valuenow="character.好感度"
-                aria-valuemin="0"
-                aria-valuemax="100"
-              />
-              <div class="range-scale"><span>0</span><span>100</span></div>
-            </div>
-          </div>
-
-          <div class="field-row-2">
-            <div class="form-item">
-              <label class="form-label">性格底色 / 反差特质</label>
-              <input
-                v-model="character.性格主色"
-                type="text"
-                class="dossier-input"
-                placeholder="例如：外表冷淡疏离，独处或涉及利益时极具攻击性"
-              />
-            </div>
-            <div class="form-item">
-              <label class="form-label">表层性格与言行举止</label>
-              <input
-                v-model="character.性格与声音"
-                type="text"
-                class="dossier-input"
-                placeholder="例如：语气平缓克制，语速慢，习惯先听完再表态"
-              />
-            </div>
-          </div>
-
-          <!-- NPC 外貌折叠面板 -->
-          <details class="appearance-panel" :open="hasCharacterAppearance(character)">
-            <summary class="appearance-summary">
-              <span class="summary-title">
-                <Eye :size="14" />
-                <span>外貌特征（可选展开）</span>
-              </span>
-              <span class="summary-status">{{
-                hasCharacterAppearance(character) ? '已填写细节' : '可留空或补充'
-              }}</span>
-            </summary>
-            <div class="appearance-grid">
-              <div class="form-item">
-                <label class="form-label">身高</label>
-                <input v-model="character.身高" type="text" class="dossier-input" placeholder="如：182cm" />
-              </div>
-              <div class="form-item">
-                <label class="form-label">体型</label>
-                <input v-model="character.体型" type="text" class="dossier-input" placeholder="如：修长匀称" />
-              </div>
-              <div class="form-item">
-                <label class="form-label">面容气质</label>
-                <input
-                  v-model="character.面容气质"
+    <div v-show="!editing">
+      <CastSuggestions
+        :remaining="32 - form.重要角色.length"
+        :busy="!!aiBusyKey"
+        :generate-cast="generateCast"
+        :cast-context="castContext"
+        @draft="$emit('draft', $event)"
+        @preview="previewing = $event"
+        @accept="addCast"
+      />
+    </div>
+    <div v-if="editing" :key="target">
+      <div class="field-heading edit-heading">
+        <button type="button" :disabled="!!aiBusyKey" @click="finish"><ChevronLeft :size="16" />人物</button>
+        <h3>{{ npc ? npc.姓名 || '新人物' : protagonistName || '主角' }}</h3>
+        <button type="button" class="text-action" :disabled="!!aiBusyKey" @click="finish">完成</button>
+      </div>
+      <fieldset :disabled="!!aiBusyKey">
+        <div class="field-heading">
+          <span class="hint">{{ npc ? '人物档案' : '主角 · 当前酒馆人设' }}</span>
+          <button v-if="npc" type="button" class="ai-assist-btn" @click="$emit('assistCharacter', index)">
+            <Sparkles :size="15" />{{ aiBusyKey === target ? '补全中…' : 'AI 补全人物' }}
+          </button>
+          <button v-else type="button" class="ai-assist-btn" @click="$emit('assistProtagonist')">
+            <Sparkles :size="15" />根据人设生成
+          </button>
+        </div>
+        <div class="profile">
+          <div class="stack">
+            <label v-if="npc" class="form-item"
+              >姓名<input v-model="npc.姓名" type="text" placeholder="填写姓名后可安排入场"
+            /></label>
+            <p v-if="npc && nameError" class="error" role="alert">{{ nameError }}</p>
+            <div class="basics">
+              <label class="form-item">性别<input v-model="person.性别" type="text" placeholder="可留空" /></label>
+              <label class="form-item"
+                >年龄<input
+                  :value="person.年龄"
                   type="text"
-                  class="dossier-input"
-                  placeholder="如：眉眼狭长，右眉有浅疤"
-                />
-              </div>
-              <div class="form-item">
-                <label class="form-label">身体特征</label>
-                <input
-                  v-model="character.身体特征"
-                  type="text"
-                  class="dossier-input"
-                  placeholder="如：大衣袖口微湿，佩戴银色领夹"
-                />
-              </div>
-              <div class="form-item">
-                <label class="form-label">罩杯</label>
-                <select v-model="character.罩杯" class="dossier-input dossier-select">
-                  <option v-for="cup in cupOptions" :key="cup" :value="cup">{{ cup }}</option>
-                </select>
-              </div>
+                  inputmode="numeric"
+                  placeholder="可留空"
+                  @input="onAgeInput"
+              /></label>
+            </div>
+            <div v-if="npc" class="pair">
+              <label class="form-item">身份<input v-model="npc.身份" type="text" placeholder="中学语文老师" /></label>
+              <label class="form-item"
+                >人物关系<textarea v-model="npc.关系定位" rows="2" placeholder="和谁相识？怎么认识的？" />
+              </label>
+            </div>
+            <div v-else class="pair">
+              <label class="form-item"
+                >身份<input v-model="form.主角.身份与位置" type="text" placeholder="旧书店店主"
+              /></label>
+              <label class="form-item"
+                >目标<input v-model="form.主角.追求" type="text" placeholder="把店里空着的二楼改成阅览室"
+              /></label>
+            </div>
+            <label v-if="npc" class="form-item"
+              >好感度 · {{ npc.好感度 }}
+              <input v-model.number="npc.好感度" type="range" min="0" max="100" step="1" />
+            </label>
+          </div>
+          <details>
+            <summary><NotebookPen :size="16" />近况与心事</summary>
+            <div class="pair">
+              <label class="form-item">当前状态<textarea v-model="person.当前状态" rows="2" /></label>
+              <label v-if="npc" class="form-item">当前想法<textarea v-model="npc.当前想法" rows="2" /></label>
             </div>
           </details>
-
-          <details class="appearance-panel" :open="hasClothing(character.穿着)">
-            <summary class="appearance-summary">
-              <span class="summary-title">
-                <Shirt :size="14" />
-                <span>穿着（点击展开/折叠）</span>
-              </span>
-              <span class="summary-status">{{ hasClothing(character.穿着) ? '已填写细节' : '配饰默认无' }}</span>
-            </summary>
-            <div class="appearance-grid clothing-grid">
-              <ClothingField v-model="character.穿着.上装" label="上装" placeholder="如：浅色衬衫" />
-              <ClothingField v-model="character.穿着.下装" label="下装" placeholder="如：深色长裤" />
-              <ClothingField v-model="character.穿着.内衣" label="内衣" placeholder="可留空" />
-              <ClothingField v-model="character.穿着.袜子" label="袜子" placeholder="可留空" />
-              <ClothingField v-model="character.穿着.鞋子" label="鞋子" placeholder="如：旧皮靴" />
-              <ClothingField v-model="character.穿着.配饰" label="配饰" placeholder="无" />
+          <details>
+            <summary><MessageCircle :size="16" />性格与言行</summary>
+            <div class="pair">
+              <label class="form-item"
+                >性格底色<input v-model="person.性格主色" type="text" placeholder="平时温和，偶尔执拗"
+              /></label>
+              <label class="form-item"
+                >说话与行为<input v-model="person.性格与声音" type="text" placeholder="习惯先听完再表态"
+              /></label>
+              <label v-if="!npc" class="form-item"
+                >补充设定<textarea v-model="form.主角.补充设定" rows="2" placeholder="背景、经历或其他细节" />
+              </label>
             </div>
           </details>
-
+          <details>
+            <summary><Eye :size="16" />外貌 <small v-if="hasAppearance">已填写</small></summary>
+            <div class="pair">
+              <label v-for="key in features" :key="key" class="form-item"
+                >{{ key }}
+                <input v-model="appearance[key]" type="text" />
+              </label>
+              <label v-if="npc" class="form-item"
+                >罩杯<select v-model="npc.罩杯">
+                  <option v-for="cup in cupOptions" :key="cup">{{ cup }}</option>
+                </select></label
+              >
+            </div>
+          </details>
+          <details>
+            <summary><Shirt :size="16" />穿着 <small v-if="hasClothing">已填写</small></summary>
+            <div class="pair">
+              <label v-for="(_, key) in person.穿着" :key="key" class="form-item"
+                >{{ key }}
+                <input v-model="person.穿着[key]" type="text" />
+              </label>
+            </div>
+          </details>
           <PrivateStatusPanel
             title="私密状态"
-            :status="character.私密状态"
-            :gender="character.性别"
-            :is-busy="aiBusyKey === `character:${index}.private-status`"
-            :is-any-ai-busy="Boolean(aiBusyKey)"
-            :disabled="!character.姓名.trim() || !hasPrivateStatusGender(character.性别)"
-            :disabled-message="privateStatusDisabledMessage(character.姓名, character.性别)"
-            @generate="$emit('assistPrivateStatus', `character:${index}.private-status`)"
-            @clear="$emit('clearPrivateStatus', `character:${index}.private-status`)"
+            :status="person.私密状态"
+            :gender="person.性别"
+            :is-busy="aiBusyKey === privateTarget"
+            :is-any-ai-busy="!!aiBusyKey"
+            :disabled="!!privateHint"
+            :disabled-message="privateHint"
+            @generate="$emit('assistPrivateStatus', privateTarget)"
+            @clear="$emit('clearPrivateStatus', privateTarget)"
           />
         </div>
-      </article>
+
+        <div class="actions">
+          <button v-if="npc" type="button" class="danger" @click="remove"><Trash2 :size="15" />移除人物</button>
+          <button type="button" class="btn-soft" @click="finish">返回人物名单</button>
+        </div>
+      </fieldset>
     </div>
-  </div>
+  </section>
 </template>
-
 <script setup lang="ts">
-import { computed, defineComponent, h, type PropType } from 'vue';
-import { CircleAlert, Eye, Plus, Shirt, Sparkles, Trash2, Users } from '@lucide/vue';
+import { computed, defineComponent, h, ref, nextTick, watch, type PropType } from 'vue';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  MessageCircle,
+  NotebookPen,
+  Pencil,
+  Plus,
+  Shirt,
+  Sparkles,
+  Trash2,
+} from '@lucide/vue';
 import { classifyPrivateStatusGender, sortPrivateStatusEntries } from '../../private-status';
-
-type ClothingDraft = {
-  上装: string;
-  下装: string;
-  内衣: string;
-  袜子: string;
-  鞋子: string;
-  配饰: string;
-};
-type PrivateStatusDraft = Record<string, { 外观描述: string; 当前状态: string }>;
-
+import type {
+  OpeningFormSnapshot,
+  OpeningCharacterSnapshot,
+  PrivateStatusSnapshot as PrivateStatusDraft,
+} from '../opening';
+import CastSuggestions from './CastSuggestions.vue';
+import type { CastContext, CastDraft } from '../character-creation';
 const props = defineProps<{
-  form: any;
+  active: boolean;
+  castContext: CastContext;
+  generateCast: (idea: string, previous: string[]) => Promise<CastDraft>;
+  form: Omit<OpeningFormSnapshot, '重要角色'> & { 重要角色: (OpeningCharacterSnapshot & { localId: string })[] };
   aiBusyKey: string;
   protagonistName: string;
 }>();
-
-defineEmits<{
-  (e: 'assistProtagonist'): void;
-  (e: 'assistCharacter', index: number): void;
-  (e: 'assistPrivateStatus', target: string): void;
-  (e: 'clearPrivateStatus', target: string): void;
-  (e: 'addCharacter'): void;
-  (e: 'removeCharacter', index: number): void;
+const emit = defineEmits<{
+  assistProtagonist: [];
+  assistCharacter: [index: number];
+  assistPrivateStatus: [target: string];
+  clearPrivateStatus: [target: string];
+  addCharacter: [];
+  acceptCast: [people: OpeningCharacterSnapshot[]];
+  editing: [value: boolean];
+  draft: [value: boolean];
+  removeCharacter: [index: number];
 }>();
-
-const cupOptions = ['不适用', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
-
-const hasProtagonistAppearance = computed(() => hasCharacterAppearance(props.form.主角));
-
-function hasCharacterAppearance(character: any): boolean {
-  return Boolean(
-    character.身高 ||
-    character.体型 ||
-    character.面容气质 ||
-    character.身体特征 ||
-    (Object.prototype.hasOwnProperty.call(character, '罩杯') && character.罩杯 !== '不适用'),
-  );
-}
-
-function hasClothing(clothing: ClothingDraft): boolean {
-  return Object.entries(clothing).some(([key, value]) => value && (key !== '配饰' || value !== '无'));
-}
-
-function privateStatusEntries(status: PrivateStatusDraft) {
-  return Object.entries(status) as Array<[string, { 外观描述: string; 当前状态: string }]>;
-}
-
-function hasPrivateStatusGender(gender: unknown): boolean {
-  return classifyPrivateStatusGender(gender) !== null;
-}
-
-function privateStatusDisabledMessage(name: unknown, gender: unknown): string {
-  if (!String(name ?? '').trim()) return '请先填写 NPC 姓名，再生成私密状态。';
-  if (!hasPrivateStatusGender(gender)) return '请先将 NPC 性别明确填写为女或男。';
-  return '';
-}
-
-function sanitizePositiveInteger(val: string): string {
-  const digits = val.replace(/\D/g, '');
-  if (!digits) return '';
-  const num = parseInt(digits, 10);
-  return num > 0 ? String(num) : '';
-}
-
-function onProtagonistAgeInput(e: Event) {
-  const target = e.target as HTMLInputElement;
-  const sanitized = sanitizePositiveInteger(target.value);
-  target.value = sanitized;
-  props.form.主角.年龄 = sanitized;
-}
-
-function onCharacterAgeInput(character: any, e: Event) {
-  const target = e.target as HTMLInputElement;
-  const sanitized = sanitizePositiveInteger(target.value);
-  target.value = sanitized;
-  character.年龄 = sanitized;
-}
-
-const ClothingField = defineComponent({
-  name: 'ClothingField',
-  props: {
-    modelValue: { type: String, default: '' },
-    label: { type: String, required: true },
-    placeholder: { type: String, default: '' },
-  },
-  emits: ['update:modelValue'],
-  setup(fieldProps, { emit }) {
-    return () =>
-      h('div', { class: 'form-item' }, [
-        h('label', { class: 'form-label' }, fieldProps.label),
-        h('input', {
-          value: fieldProps.modelValue,
-          type: 'text',
-          class: 'dossier-input',
-          placeholder: fieldProps.placeholder,
-          onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value),
-        }),
-      ]);
-  },
+const selected = ref<string | null>(null);
+const previewing = ref(false);
+const editing = computed(() => selected.value !== null);
+const top = ref<HTMLElement>();
+const roster = ref<HTMLElement>();
+const brief = (p: OpeningCharacterSnapshot) =>
+  [p.年龄 ? p.年龄 + ' 岁' : '', p.性别, p.身份].filter(Boolean).join(' · ');
+const heroInfo = computed(() => {
+  const p = props.form.主角;
+  return [p.年龄 ? p.年龄 + ' 岁' : '', p.性别, p.身份与位置].filter(Boolean).join(' · ');
 });
-
+const nameError = computed(() => {
+  const names = props.form.重要角色.map(p => p.姓名.trim()).filter(Boolean);
+  const duplicate = names.find((name, i) => names.indexOf(name) !== i);
+  return duplicate ? '有两位人物叫“' + duplicate + '”，请为其中一位改名。' : '';
+});
+watch([editing, previewing], () => emit('editing', editing.value || previewing.value));
+watch(
+  () => props.active,
+  active => {
+    if (!active) selected.value = null;
+  },
+);
+function edit(id: string) {
+  selected.value = id;
+  void nextTick(() => top.value?.scrollIntoView({ block: 'nearest' }));
+}
+function finish() {
+  const back = selected.value ? roster : top;
+  selected.value = null;
+  void nextTick(() => back.value?.scrollIntoView({ block: 'nearest' }));
+}
+function addCast(people: OpeningCharacterSnapshot[]) {
+  emit('acceptCast', people);
+  void nextTick(() => roster.value?.scrollIntoView({ block: 'start' }));
+}
+const index = computed(() => props.form.重要角色.findIndex(item => item.localId === selected.value));
+const npc = computed(() => (index.value < 0 ? undefined : props.form.重要角色[index.value]));
+const person = computed(() => npc.value ?? props.form.主角);
+const target = computed(() => (npc.value ? 'character:' + index.value : 'protagonist'));
+const privateTarget = computed(() => target.value + '.private-status');
+const features = ['身高', '体型', '面容气质', '身体特征'] as const;
+const cupOptions = ['不适用', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const appearance = computed(() => npc.value ?? props.form.主角.外貌);
+const hasAppearance = computed(
+  () => features.some(key => appearance.value[key]) || (npc.value && npc.value.罩杯 !== '不适用'),
+);
+const hasClothing = computed(() =>
+  Object.entries(person.value.穿着).some(([key, value]) => value && (key !== '配饰' || value !== '无')),
+);
+const privateHint = computed(() => {
+  if (npc.value && !npc.value.姓名.trim()) return '请先填写人物姓名。';
+  return classifyPrivateStatusGender(person.value.性别) === null ? '请先填写性别（女或男）。' : '';
+});
+function add() {
+  emit('addCharacter');
+  const person = props.form.重要角色.at(-1);
+  if (person) edit(person.localId);
+}
+function remove() {
+  emit('removeCharacter', index.value);
+  if (!npc.value) finish();
+}
+function onAgeInput(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const num = parseInt(input.value.replace(/\D/g, ''), 10);
+  input.value = Number.isFinite(num) && num > 0 ? String(num) : '';
+  person.value.年龄 = input.value;
+}
 const PrivateStatusPanel = defineComponent({
   name: 'PrivateStatusPanel',
   props: {
@@ -517,7 +306,7 @@ const PrivateStatusPanel = defineComponent({
   setup(panelProps, { emit }) {
     const entries = computed(() => sortPrivateStatusEntries(panelProps.status, panelProps.gender));
     return () =>
-      h('details', { class: 'appearance-panel private-status-panel', open: entries.value.length > 0 }, [
+      h('details', { class: 'appearance-panel private-status-panel' }, [
         h('summary', { class: 'appearance-summary private-status-summary' }, [
           h('span', { class: 'summary-title' }, [h(Eye, { size: 14 }), h('span', panelProps.title)]),
           h(
@@ -554,11 +343,7 @@ const PrivateStatusPanel = defineComponent({
           ]),
           panelProps.disabledMessage
             ? h('p', { class: 'private-status-disabled-hint' }, panelProps.disabledMessage)
-            : h(
-                'p',
-                { class: 'private-status-hint' },
-                '初始为空。女性按九个标准部位、男性按两个标准部位生成；采用后可编辑文字，但不能手工新增部位。',
-              ),
+            : h('p', { class: 'private-status-hint' }, '采用建议后可编辑已有部位的文字。'),
           entries.value.length
             ? h(
                 'div',
@@ -593,713 +378,135 @@ const PrivateStatusPanel = defineComponent({
   },
 });
 </script>
-
 <style scoped>
-.layer-container {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
+.people {
+  max-width: 680px;
+  margin-inline: auto;
 }
-
-.layer-banner {
-  background: var(--paper-subtle);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg);
-  padding: 16px 20px;
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
+.hero {
+  padding: 2px 0 16px;
+  border-bottom: 1px solid var(--rule);
 }
-
-.banner-badge {
-  display: inline-block;
-  margin-bottom: 4px;
-  color: var(--brass);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.banner-title {
-  margin: 0 0 4px;
-  color: var(--ink-heading);
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.banner-desc {
-  margin: 0;
-  color: var(--ink-muted);
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.character-dossier-card {
-  overflow: hidden;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  background: var(--paper-elevated);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.2s ease;
-}
-
-.character-dossier-card:hover {
-  border-color: var(--border-subtle);
-}
-
-.protagonist-card {
-  border-top: 3px solid var(--cinnabar);
-}
-
-.npc-card {
-  border-top: 3px solid var(--brass);
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  padding: 14px 18px 12px;
-  background: var(--paper-subtle);
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.head-left,
-.head-actions {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.head-left {
-  gap: 10px;
-}
-
-.head-actions {
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.head-seal {
-  flex: 0 0 auto;
-  padding: 2px 8px;
-  background: var(--cinnabar);
-  border-radius: var(--radius-pill);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.npc-seal {
-  background: var(--brass);
-}
-
-.head-title-wrap {
+.identity {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  min-width: 0;
-}
-
-.head-name {
-  overflow: hidden;
-  margin: 0;
-  color: var(--ink-heading);
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.head-role-tag {
-  overflow: hidden;
-  color: var(--ink-muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-assist-btn,
-.private-status-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  background: var(--paper-elevated);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-pill);
-  color: var(--cinnabar);
-  font-size: 12px;
-  font-weight: 500;
-  transition: all 0.18s ease;
-}
-
-.ai-assist-btn:hover:not(:disabled),
-.private-status-btn:hover:not(:disabled) {
-  background: var(--cinnabar-soft);
-  border-color: var(--cinnabar);
-}
-
-.ai-assist-btn:disabled,
-.private-status-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.del-role-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--ink-muted);
-}
-
-.del-role-btn:hover {
-  background: var(--cinnabar-soft);
-  border-color: var(--cinnabar);
-  color: var(--cinnabar);
-}
-
-.disabled-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 14px 18px;
-  background: var(--paper-base);
-  color: var(--ink-muted);
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.card-form-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  padding: 16px 18px;
-}
-
-.field-row-3,
-.field-row-2,
-.appearance-grid {
-  display: grid;
-  gap: 10px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.field-row-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.field-row-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.appearance-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--border-hairline);
-}
-
-.form-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.form-label {
-  color: var(--ink-muted);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.dossier-input,
-.dossier-textarea {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  padding: 7px 10px;
-  background: var(--paper-base);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  color: var(--ink-body);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.dossier-textarea {
-  resize: vertical;
-}
-
-.dossier-input:focus,
-.dossier-textarea:focus {
-  outline: none;
-  background: var(--paper-elevated);
-  border-color: var(--brass);
-  box-shadow: 0 0 0 2px var(--brass-soft);
-}
-
-.dossier-input::placeholder,
-.dossier-textarea::placeholder {
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-
-.dossier-select {
-  min-height: 32px;
-}
-
-.appearance-panel {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  margin-top: 4px;
-  padding: 8px 12px;
-  background: var(--paper-subtle);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-}
-
-.appearance-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  user-select: none;
-  color: var(--ink-muted);
-  font-size: 12px;
-}
-
-.summary-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-weight: 500;
-}
-
-.summary-title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.summary-status {
-  flex: 0 0 auto;
-  color: var(--brass);
-  font-size: 11px;
-}
-
-.npc-section-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  margin-top: 8px;
-}
-
-.npc-header-copy {
-  min-width: 0;
-}
-
-.npc-section-title {
-  margin: 0 0 2px;
-  color: var(--ink-heading);
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.npc-section-desc,
-.empty-desc {
-  margin: 0;
-  color: var(--ink-muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.add-role-btn {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 5px;
-  padding: 6px 12px;
-  background: var(--paper-elevated);
-  border: 1px solid var(--brass-border);
-  border-radius: var(--radius-md);
-  color: var(--brass);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.add-role-btn:hover {
-  background: var(--brass-soft);
-  color: var(--ink-heading);
-}
-
-.empty-npc-banner {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 20px 24px;
-  background: var(--paper-elevated);
-  border: 1px dashed var(--border-subtle);
-  border-radius: var(--radius-lg);
-  color: var(--ink-muted);
-}
-
-.empty-icon {
-  flex: 0 0 auto;
-  color: var(--brass);
-}
-
-.empty-title {
-  display: block;
-  color: var(--ink-heading);
-  font-size: 13.5px;
-}
-
-.empty-desc {
-  margin-top: 2px;
-}
-
-.npc-cards-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.switch-toggle {
-  position: relative;
-  display: inline-block;
-  flex: 0 0 auto;
-  width: 38px;
-  height: 20px;
-  cursor: pointer;
-}
-
-.switch-toggle input {
-  width: 0;
-  height: 0;
-  opacity: 0;
-}
-
-.switch-slider {
-  position: absolute;
-  inset: 0;
-  background-color: var(--border-subtle);
-  border-radius: var(--radius-pill);
-  transition: background-color 0.2s ease;
-}
-
-.switch-slider::before {
-  position: absolute;
-  bottom: 3px;
-  left: 3px;
-  width: 14px;
-  height: 14px;
-  background-color: #fff;
-  border-radius: 50%;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
-  content: '';
-  transition: transform 0.2s ease;
-}
-
-.switch-toggle input:checked + .switch-slider {
-  background-color: var(--cinnabar);
-}
-
-.switch-toggle input:checked + .switch-slider::before {
-  transform: translateX(18px);
-}
-
-.favorability-label-row,
-.range-scale,
-.private-status-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.favorability-value {
-  min-width: 30px;
-  color: var(--brass);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  text-align: right;
-}
-
-.favorability-range {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  accent-color: var(--cinnabar);
-}
-
-.range-scale {
-  margin-top: 1px;
-  color: var(--ink-faint);
-  font-family: var(--font-mono);
-  font-size: 9px;
-}
-
-.private-status-body {
-  min-width: 0;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--border-hairline);
-}
-
-.private-status-actions {
-  justify-content: flex-start;
   flex-wrap: wrap;
 }
-
-.private-status-clear {
-  padding: 4px 9px;
-  background: transparent;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-pill);
-  color: var(--ink-muted);
-  font-size: 11.5px;
-}
-
-.private-status-clear:hover:not(:disabled) {
-  background: var(--cinnabar-soft);
-  border-color: var(--cinnabar);
-  color: var(--cinnabar);
-}
-
-.private-status-hint,
-.private-status-disabled-hint {
-  margin: 7px 0 0;
-  color: var(--ink-muted);
-  font-size: 11.5px;
-  line-height: 1.45;
-}
-
-.private-status-disabled-hint {
-  color: var(--cinnabar);
-}
-
-.private-status-list {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin-top: 10px;
-}
-
-.private-status-entry {
-  display: grid;
-  grid-template-columns: minmax(100px, 0.7fr) repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  align-items: start;
-  min-width: 0;
-  padding: 9px;
-  background: var(--paper-base);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-}
-
-.private-status-part {
-  overflow-wrap: anywhere;
-  padding-top: 22px;
-  color: var(--ink-heading);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.private-status-textarea {
-  min-height: 54px;
-  font-size: 12px;
-}
-
-@media (max-width: 760px) {
-  .field-row-3,
-  .field-row-2,
-  .appearance-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .private-status-entry {
-    grid-template-columns: 1fr;
-  }
-
-  .private-status-part {
-    padding-top: 0;
-  }
-}
-
-@media (max-width: 640px) {
-  .card-head,
-  .npc-section-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .head-actions,
-  .add-role-btn {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .head-actions .switch-toggle {
-    margin-left: auto;
-  }
-
-  .head-title-wrap {
-    flex-wrap: wrap;
-  }
-}
-
-/* ClothingField / PrivateStatusPanel are local render components; keep their controls inside the same visual system. */
-:deep(.form-item) {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-:deep(.form-label) {
-  color: var(--ink-muted);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-:deep(.dossier-input),
-:deep(.dossier-textarea) {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  padding: 7px 10px;
-  background: var(--paper-base);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  color: var(--ink-body);
+.identity span {
   font-size: 13px;
-  line-height: 1.45;
+  color: var(--accent);
+  font-weight: 700;
 }
-
-:deep(.dossier-textarea) {
-  resize: vertical;
+.hero .job {
+  font-weight: 600;
+  font-size: 15px;
 }
-
-:deep(.dossier-input:focus),
-:deep(.dossier-textarea:focus) {
-  outline: none;
-  background: var(--paper-elevated);
-  border-color: var(--brass);
-  box-shadow: 0 0 0 2px var(--brass-soft);
+.motivation {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin-top: 5px;
+  white-space: pre-wrap;
 }
-
-:deep(.private-status-body) {
-  min-width: 0;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--border-hairline);
+.profile-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
 }
-
+.profile-actions .btn-soft {
+  flex: 1;
+}
+.roster {
+  padding-top: 9px;
+}
+.roster h3 small {
+  margin-left: 4px;
+  font-weight: 400;
+}
+.member {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: left;
+  width: 100%;
+  border-top: 1px solid var(--rule);
+  padding: 12px 0;
+  gap: 4px 8px;
+  border-radius: 0;
+}
+.member-heading {
+  grid-column: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 2px 9px;
+  flex-wrap: wrap;
+  color: var(--text);
+}
+.member-heading strong {
+  font-size: 16px;
+}
+.member-heading small,
+.member .relation {
+  font-weight: 400;
+}
+.member .relation {
+  grid-column: 1;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.6;
+}
+.member svg {
+  grid-column: 2;
+  grid-row: 1/3;
+  align-self: center;
+}
+.edit-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 6px;
+}
+.edit-heading h3 {
+  text-align: center;
+}
+.basics {
+  display: grid;
+  gap: 10px;
+}
+.basics {
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+}
+.stack {
+  margin: 6px 0 20px;
+}
+input[type='range'] {
+  width: 100%;
+  height: 32px;
+}
+:deep(.summary-title),
 :deep(.private-status-actions) {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  gap: 6px;
   flex-wrap: wrap;
-  gap: 8px;
 }
-
-:deep(.private-status-hint),
-:deep(.private-status-disabled-hint) {
-  margin: 7px 0 0;
-  color: var(--ink-muted);
-  font-size: 11.5px;
-  line-height: 1.45;
+:deep(.summary-status),
+:deep(.private-status-body p) {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 400;
 }
-
-:deep(.private-status-disabled-hint) {
-  color: var(--cinnabar);
-}
-
-:deep(.private-status-list) {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin-top: 10px;
-}
-
 :deep(.private-status-entry) {
   display: grid;
-  grid-template-columns: minmax(100px, 0.7fr) repeat(2, minmax(0, 1fr));
   gap: 8px;
-  align-items: start;
-  min-width: 0;
-  padding: 9px;
-  background: var(--paper-base);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
+  margin-top: 16px;
 }
-
-:deep(.private-status-part) {
-  overflow-wrap: anywhere;
-  padding-top: 22px;
-  color: var(--ink-heading);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-:deep(.private-status-textarea) {
-  min-height: 54px;
-  font-size: 12px;
-}
-
-@media (max-width: 760px) {
-  :deep(.private-status-entry) {
-    grid-template-columns: 1fr;
-  }
-
-  :deep(.private-status-part) {
-    padding-top: 0;
-  }
+:deep(.private-status-btn) {
+  color: var(--accent);
 }
 </style>

@@ -85,6 +85,7 @@ export function upsertChatLoreEntries(
 }
 
 export type ChatLoreMutation = {
+  chatId?: string;
   worldbookName: string;
   originalWorldbookName: string | null;
   originalEntries: WorldbookEntry[];
@@ -163,6 +164,7 @@ export async function verifyChatLoreMutation(
   mutation: ChatLoreMutation,
   specs: ChatLoreSpec[] = mutation.expectedSpecs ?? [],
 ): Promise<{ binding: string | null; entries: WorldbookEntry[]; managedEntries: WorldbookEntry[] }> {
+  checkLoreChat(mutation.chatId);
   await waitForChatLoreBinding(mutation.worldbookName);
   const entries = await getWorldbook(mutation.worldbookName);
   const managedEntries = entries.filter(entry => getManagedKind(entry) !== null);
@@ -188,13 +190,21 @@ export async function verifyChatLoreMutation(
   return { binding, entries, managedEntries };
 }
 
+function checkLoreChat(chatId?: string) {
+  if (chatId !== undefined && chatId !== SillyTavern.getCurrentChatId())
+    throw new Error('聊天已切换，已停止操作世界书。');
+}
+
 export async function commitCurrentChatLore(snapshot: OpeningFormSnapshot): Promise<ChatLoreMutation> {
+  const chatId = SillyTavern.getCurrentChatId();
   const originalWorldbookName = getChatWorldbookName('current');
   const originalEntries = originalWorldbookName ? await getWorldbook(originalWorldbookName) : [];
   const knownWorldbooks = new Set(getWorldbookNames());
   let mutation: ChatLoreMutation | undefined;
   try {
+    checkLoreChat(chatId);
     const worldbookName = await getOrCreateChatWorldbook('current');
+    checkLoreChat(chatId);
     logChatLorePhase('get-or-create', {
       worldbookName,
       worldbookCreated: !knownWorldbooks.has(worldbookName),
@@ -203,8 +213,10 @@ export async function commitCurrentChatLore(snapshot: OpeningFormSnapshot): Prom
       worldbookPresent: isWorldbookPresent(worldbookName),
     });
     const beforeEntries = await getWorldbook(worldbookName);
+    checkLoreChat(chatId);
     const expectedSpecs = buildChatLoreSpecs(snapshot);
     mutation = {
+      chatId,
       worldbookName,
       originalWorldbookName,
       originalEntries,
@@ -224,16 +236,8 @@ export async function commitCurrentChatLore(snapshot: OpeningFormSnapshot): Prom
     return mutation;
   } catch (error) {
     try {
-      if (mutation) {
-        await rollbackChatLoreMutation(mutation);
-      } else {
-        await settlePendingWorldbookWrite();
-        const leakedWorldbooks = getWorldbookNames().filter(name => !knownWorldbooks.has(name));
-        for (const leakedWorldbook of leakedWorldbooks) {
-          if (getChatWorldbookName('current') === leakedWorldbook) await unbindChatWorldbookAndVerify();
-          await deleteWorldbookAndVerify(leakedWorldbook);
-        }
-      }
+      // 仅撤销这次已确定目标的写入。列表中新出现的其他世界书可能来自并发操作。
+      if (mutation) await rollbackChatLoreMutation(mutation);
     } catch (rollbackError) {
       const originalError = error instanceof Error ? error : new Error(String(error));
       const detail = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
@@ -295,13 +299,6 @@ export async function commitCurrentChatLoreEntries(
       // 新建世界书或已开始写入时才执行完整回滚。
       if (mutation && (writeStarted || mutation.worldbookCreated)) {
         await rollbackChatLoreMutation(mutation);
-      } else if (!mutation) {
-        await settlePendingWorldbookWrite();
-        const leakedWorldbooks = getWorldbookNames().filter(name => !knownWorldbooks.has(name));
-        for (const leakedWorldbook of leakedWorldbooks) {
-          if (getChatWorldbookName('current') === leakedWorldbook) await unbindChatWorldbookAndVerify();
-          await deleteWorldbookAndVerify(leakedWorldbook);
-        }
       }
     } catch (rollbackError) {
       const originalError = error instanceof Error ? error : new Error(String(error));
@@ -315,6 +312,21 @@ export async function commitCurrentChatLoreEntries(
 
 export async function rollbackChatLoreMutation(mutation: ChatLoreMutation): Promise<void> {
   await settlePendingWorldbookWrite();
+  checkLoreChat(mutation.chatId);
+  if (mutation.expectedSpecs) {
+    const current = getChatWorldbookName('current');
+    if (current !== null && current !== mutation.worldbookName) throw new Error('聊天已改绑其他世界书，保留当前绑定。');
+    if (mutation.worldbookCreated && isWorldbookPresent(mutation.worldbookName)) {
+      const entries = await getWorldbook(mutation.worldbookName);
+      checkLoreChat(mutation.chatId);
+      if (
+        entries.some(
+          entry => !mutation.expectedSpecs?.some(spec => spec.name === entry.name && spec.content === entry.content),
+        )
+      )
+        throw new Error('新世界书中还有其他内容，已保留世界书和绑定。');
+    }
+  }
   if (mutation.originalWorldbookName) {
     if (getChatWorldbookName('current') !== mutation.originalWorldbookName) {
       await rebindChatWorldbook('current', mutation.originalWorldbookName);

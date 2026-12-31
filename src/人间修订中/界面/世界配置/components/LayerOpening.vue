@@ -1,594 +1,566 @@
 <template>
-  <div class="layer-container">
-    <div class="layer-banner">
-      <div class="banner-badge">06 · 开局与生成</div>
-      <h2 class="banner-title">开场设定与正文生成</h2>
-      <p class="banner-desc">设定故事开始的时间、地点与登场人物，生成并确认开局内容。</p>
+  <section aria-label="开场" class="opening" :aria-busy="busy">
+    <div v-if="started" class="done">
+      <Check :size="21" />
+      <h2>第一幕已写入聊天</h2>
     </div>
-    <section class="coordinate-fields">
-      <h3 class="coordinate-title">开场日期 · 必填</h3>
-      <div class="coordinate-grid">
-        <label v-for="key in dateKeys" :key="key"
-          >{{ key }}
-          <input
-            v-model="form.故事起始日期[key]"
-            class="dossier-input"
-            type="text"
-            inputmode="numeric"
-            :maxlength="key === '年' ? 4 : 2"
-            :aria-label="`开场日期${key}`"
-          />
-        </label>
-      </div>
-      <p class="coordinate-hint">故事开始时的年份、月份与日期。</p>
-    </section>
-    <section class="coordinate-fields">
-      <div class="location-heading">
-        <h3 class="coordinate-title">起始地点 · 必填</h3>
-        <button
-          class="generate-preview-btn location-ai-btn"
-          type="button"
-          :disabled="Boolean(aiBusyKey)"
-          @click="$emit('assist', 'opening.location')"
-        >
-          <Sparkles :size="14" />{{ aiBusyKey === 'opening.location' ? '生成中…' : 'AI 建议' }}
+    <div v-else-if="savePending" class="pending">
+      <h2>{{ starting ? '正在保存第一幕…' : '开局保存尚未确认' }}</h2>
+      <template v-if="!starting">
+        <p class="hint">重试会保存当前聊天，检查第一幕和世界书，不会再次发送正文。</p>
+        <button class="primary full" type="button" :disabled="busy" @click="$emit('confirmOpening')">
+          <RefreshCw :size="16" />重试保存
+        </button>
+      </template>
+    </div>
+
+    <div v-else-if="scene && openingPreview && !openingPreviewStale" ref="result" class="preview" tabindex="-1">
+      <div class="field-heading">
+        <button type="button" :disabled="busy" class="text-action" @click="$emit('back')">
+          <ChevronLeft :size="16" />{{ choices.length ? '重选一幕' : '返回设置' }}
+        </button>
+        <button type="button" :disabled="busy" @click="$emit('generate', 'write', scene)">
+          <RefreshCw :size="15" />重写这一幕
         </button>
       </div>
-      <p class="coordinate-hint">从大区域逐步细化到具体场所，AI 建议会参考已填内容。</p>
-      <div class="location-grid">
-        <label v-for="(key, index) in locationKeys" :key="key">
-          {{ locationHints[index] }}
-          <input
-            v-model="form.开局.起始地点[key]"
-            class="dossier-input"
-            :aria-label="key"
-            :placeholder="locationExamples[index]"
-          />
-        </label>
-      </div>
-    </section>
-    <section class="coordinate-fields">
-      <h3 class="coordinate-title">开场时间 · 选填</h3>
-      <div class="coordinate-grid time-grid">
-        <label v-for="key in timeKeys" :key="key"
-          >{{ key }}
-          <input
-            v-model="form.开局.时间[key]"
-            class="dossier-input"
-            type="text"
-            inputmode="numeric"
-            maxlength="2"
-            :placeholder="key === '时' ? '0–23' : '0–59'"
-            :aria-label="`开场时间${key}`"
-          />
-        </label>
-      </div>
-      <p class="coordinate-hint">可留空；填写时需同时指定时和分。</p>
-    </section>
-    <section class="coordinate-fields">
-      <h3 class="coordinate-title">在场人物 · 选填</h3>
-      <p class="coordinate-hint">选择开场时已在现场的角色（选填）。</p>
-      <div class="presence-options">
-        <label v-for="character in namedCharacters" :key="character.index">
-          <input v-model="form.开局.在场角色" type="checkbox" :value="character.index" /> {{ character.name }}
-        </label>
-        <span v-if="!namedCharacters.length" class="coordinate-hint">暂无已登记的重要角色，开场将由主角或场景自然展开。</span>
-      </div>
-    </section>
-    <QuestionField
-      v-model="form.开局.初始情境"
-      title="初始情境"
-      hint="开场第一瞬间的环境或事件，留空则由 AI 自由发挥。"
-      placeholder="例如：刚推开店门，柜台上放着一封未拆封的信件…"
-      ai-key="opening.situation"
-      :is-ai-busy="aiBusyKey === 'opening.situation'"
-      :is-any-ai-busy="Boolean(aiBusyKey)"
-      @assist="$emit('assist', $event)"
-    />
-    <details class="coordinate-fields">
-      <summary>叙事偏好 · 选填</summary>
-      <p class="coordinate-hint">控制正文的视角、文风与节奏倾向。</p>
-      <div class="layer-fields">
-        <QuestionField
-          v-for="key in narrativeKeys"
-          :key="key"
-          v-model="form.叙事偏好[key]"
-          :title="narrativeCopy[key].title"
-          :placeholder="narrativeCopy[key].placeholder"
-          :ai-key="`narrative.${key}`"
-          :is-ai-busy="aiBusyKey === `narrative.${key}`"
-          :is-any-ai-busy="Boolean(aiBusyKey)"
-          @assist="$emit('assist', $event)"
+      <h2>{{ scene.标题 }}</h2>
+      <p class="scene-info">
+        <span>{{ when(scene) }}</span> <span>{{ where(scene) }}</span>
+      </p>
+      <p v-if="who(scene)" class="scene-info">在场人物 · {{ who(scene) }}</p>
+      <div class="preview-text">{{ openingPreview }}</div>
+      <div class="revision">
+        <input
+          v-model="revisionNote"
+          type="text"
+          aria-label="修改意见"
+          placeholder="想改哪里？"
+          :disabled="busy"
+          @keydown.enter.prevent="revise"
         />
+        <button type="button" class="btn-line" :disabled="busy || !revisionNote.trim()" @click="revise()">
+          按意见改写
+        </button>
       </div>
-    </details>
-    <!-- 开场预览与确认模块 -->
-    <section class="signing-section">
-      <header class="signing-head">
-        <div class="signing-title-wrap">
-          <span class="signing-kicker">开场生成</span>
-          <h3 class="signing-title">开场正文预览</h3>
-        </div>
-        <div class="signing-head-actions">
-          <button
-            class="generate-preview-btn"
-            type="button"
-            :class="{ 'is-busy': openingGenerating }"
-            :disabled="openingGenerating || starting"
-            @click="$emit('generateOpening')"
-          >
-            <Sparkles :size="14" />
-            <span>{{ openingGenerating ? '正在生成…' : openingPreview ? '重新生成' : '生成开场' }}</span>
-          </button>
-        </div>
-      </header>
+      <button class="primary full" type="button" :disabled="busy" @click="$emit('confirmOpening')">
+        <Check :size="18" />{{ starting ? '正在载入…' : '确认开局' }}
+      </button>
+    </div>
 
-      <div v-if="openingGenerating" class="opening-loading-skeleton">
-        <div class="skeleton-line full"></div>
-        <div class="skeleton-line three-quarter"></div>
-        <div class="skeleton-line half"></div>
-        <p class="skeleton-text">正在根据前文设定生成开场正文…</p>
+    <div v-else-if="choices.length" ref="result" class="choices" tabindex="-1">
+      <div class="field-heading">
+        <button type="button" :disabled="busy" class="text-action" @click="$emit('back')">
+          <ChevronLeft :size="16" />返回设置
+        </button>
+        <button type="button" :disabled="busy" @click="generate('pick')"><RefreshCw :size="15" />换一批</button>
       </div>
+      <h2>挑一幕，看看正文</h2>
+      <button
+        v-for="(item, index) in choices"
+        :key="index"
+        class="choice"
+        type="button"
+        :disabled="busy"
+        @click="$emit('generate', 'write', item)"
+      >
+        <span class="choice-heading"
+          ><strong>{{ item.标题 }}</strong
+          ><ChevronRight :size="18"
+        /></span>
+        <span>{{ item.开局.初始情境 }}</span>
+        <small>{{ when(item) }} · {{ item.开局.起始地点.三级地点 }}</small>
+        <small v-if="item.开局.在场角色.length">在场配角 · {{ who(item, false) }}</small>
+      </button>
+    </div>
 
-      <div v-else-if="openingPreview" class="opening-preview-box">
-        <div v-if="openingPreviewStale" class="stale-warning">
-          <CircleAlert :size="14" />
-          <span>配置内容已被修改，当前开场草稿可能已过时，建议重新生成。</span>
+    <fieldset v-else :disabled="starting || openingGenerating">
+      <p v-if="openingPreviewStale" class="warning">设定有变化，请按新设定生成开场。</p>
+      <template v-if="!custom">
+        <h2>故事从哪里开始？</h2>
+        <button v-if="form.开局.初始情境.trim()" class="idea" type="button" @click="openCustom">
+          <span>{{ form.开局.初始情境 }}</span
+          ><Pencil :size="15" />
+        </button>
+        <button class="primary full direct" type="button" :disabled="busy" @click="generate('direct')">
+          直接开场 <ArrowRight :size="18" />
+        </button>
+        <p class="hint note">AI 安排第一幕，写好后直接进入聊天。</p>
+        <button class="route" type="button" :disabled="busy" aria-label="挑选开场" @click="generate('pick')">
+          <Layers :size="21" /><span><strong>挑选开场</strong><small>先看三种情境，选一幕写成正文。</small></span
+          ><ChevronRight :size="17" />
+        </button>
+        <button class="route" type="button" aria-label="自定义开场" @click="openCustom">
+          <PenLine :size="21" /><span><strong>自定义开场</strong><small>写一句想法，先预览再开局。</small></span
+          ><ChevronRight :size="17" />
+        </button>
+      </template>
+      <template v-else>
+        <button type="button" class="text-action" @click="custom = false">
+          <ChevronLeft :size="16" />返回开场方式
+        </button>
+        <h2><label for="situation">你想从哪一幕开始？</label></h2>
+        <textarea
+          id="situation"
+          ref="situation"
+          v-model="form.开局.初始情境"
+          maxlength="16000"
+          rows="3"
+          placeholder="比如，婚宴快散了，主角在电梯里撞见了本该坐在主桌的前任。"
+        />
+        <p class="hint">只写想到的部分就行，其他交给 AI。</p>
+      </template>
+
+      <button type="button" class="settings" :aria-expanded="expanded" @click="expanded = !expanded">
+        <SlidersHorizontal :size="16" />详细设置 <small v-if="!expanded && !summary">时间、地点、在场人物</small>
+        <ChevronDown :size="16" :class="{ up: expanded }" />
+      </button>
+      <p v-if="!expanded && summary" class="hint summary">{{ summary }}</p>
+      <div v-show="expanded" class="details">
+        <p class="hint">只填想指定的部分。三种开场方式都会沿用。</p>
+        <div class="coordinates">
+          <div>
+            <div class="field-heading">
+              <h3>日期与时间</h3>
+              <button class="text-action" type="button" @click="today">今天</button>
+            </div>
+            <div class="date-grid">
+              <label v-for="key in dateKeys" :key="key">
+                <input
+                  v-model.trim="form.故事起始日期[key]"
+                  type="text"
+                  inputmode="numeric"
+                  :maxlength="key === '年' ? 4 : 2"
+                  :placeholder="key === '年' ? '----' : '--'"
+                  :aria-label="`开场日期${key}`"
+                  :aria-invalid="invalid.startsWith('日期')"
+                />
+                <span>{{ key }}</span>
+              </label>
+            </div>
+            <div class="time-grid">
+              <label v-for="key in timeKeys" :key="key">
+                <input
+                  v-model.trim="form.开局.时间[key]"
+                  inputmode="numeric"
+                  type="text"
+                  maxlength="2"
+                  :placeholder="key === '时' ? '0–23' : '0–59'"
+                  :aria-label="`开场时间${key}`"
+                  :aria-invalid="!!invalid && !invalid.startsWith('日期')"
+                />
+                <span>{{ key }}</span>
+              </label>
+            </div>
+            <p v-if="invalid" role="alert" class="error">{{ invalid }}</p>
+          </div>
+          <div>
+            <div class="field-heading">
+              <h3>地点</h3>
+              <button
+                class="ai-assist-btn location-ai-btn"
+                type="button"
+                :disabled="busy"
+                @click="$emit('assist', 'opening.location')"
+              >
+                <Sparkles :size="15" />{{ aiBusyKey === 'opening.location' ? '生成中…' : 'AI 建议' }}
+              </button>
+            </div>
+            <div class="location-grid">
+              <label v-for="(key, index) in locationKeys" :key="key">
+                <span>{{ locations[index].label }}</span>
+                <input
+                  v-model="form.开局.起始地点[key]"
+                  type="text"
+                  :aria-label="key"
+                  :placeholder="locations[index].example"
+                />
+              </label>
+            </div>
+          </div>
         </div>
-
-        <div class="preview-text-scroll">
-          <pre class="preview-text">{{ openingPreview }}</pre>
+        <div v-if="namedCharacters.length" class="presence">
+          <h3>在场人物 <small>不选则由 AI 安排</small></h3>
+          <div class="row">
+            <label v-for="person in namedCharacters" :key="person.index" class="check">
+              <input
+                v-model="form.开局.在场角色"
+                type="checkbox"
+                :value="person.index"
+                @change="form.开局.不安排配角 = false"
+              />{{ person.name }}
+            </label>
+            <label class="check">
+              <input v-model="form.开局.不安排配角" type="checkbox" @change="form.开局.在场角色 = []" />{{ aloneLabel }}
+            </label>
+          </div>
         </div>
-
-        <!-- 修改意见输入 -->
-        <div class="revision-input-row">
-          <input
-            v-model="localRevisionNote"
-            type="text"
-            class="dossier-input revision-input"
-            placeholder="如有微调要求可在此补充（如：增加雨夜细节、强化对白压迫感等）…"
-            @keydown.enter="$emit('generateOpeningWithNote', localRevisionNote)"
-          />
-          <button
-            class="revision-btn"
-            type="button"
-            :disabled="openingGenerating || !localRevisionNote.trim()"
-            @click="$emit('generateOpeningWithNote', localRevisionNote)"
-          >
-            按意见修改
-          </button>
-        </div>
-
-        <div class="signing-actions">
-          <button
-            class="confirm-signing-btn"
-            type="button"
-            :disabled="starting || openingPreviewStale"
-            @click="$emit('confirmOpening')"
-          >
-            <Stamp :size="16" class="stamp-icon" />
-            <span>{{ starting ? '正在载入…' : '确认开局' }}</span>
-          </button>
+        <div class="actions">
+          <button type="button" @click="clearDetails">清空详细设置</button>
+          <button type="button" class="btn-soft" @click="expanded = false">收起</button>
         </div>
       </div>
-
-      <div v-else class="signing-placeholder">
-        <p>点击上方<strong>「生成开场」</strong>，先预览开篇正文；满意后点击确认即可开始。</p>
-      </div>
-    </section>
-  </div>
+      <button v-if="custom" class="primary full" type="button" :disabled="busy" @click="generate('custom')">
+        生成预览 <ArrowRight :size="17" />
+      </button>
+    </fieldset>
+  </section>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { CircleAlert, Sparkles, Stamp } from '@lucide/vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Pencil,
+  PenLine,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+} from '@lucide/vue';
 import type { OpeningFormSnapshot } from '../opening';
-import QuestionField from './QuestionField.vue';
+import { openingInputError, type OpeningScene, type OpeningAction } from '../opening-scenes';
 const props = defineProps<{
   form: OpeningFormSnapshot;
   aiBusyKey: string;
   openingGenerating: boolean;
   openingPreview: string;
   openingPreviewStale: boolean;
+  choices: OpeningScene[];
+  scene?: OpeningScene;
   starting: boolean;
+  started: boolean;
+  savePending: boolean;
 }>();
-defineEmits<{
-  (e: 'assist', key: string): void;
-  (e: 'generateOpening'): void;
-  (e: 'generateOpeningWithNote', note: string): void;
-  (e: 'confirmOpening'): void;
+const emit = defineEmits<{
+  assist: [key: string];
+  generate: [action: OpeningAction, scene?: OpeningScene, note?: string];
+  back: [];
+  confirmOpening: [];
 }>();
 const dateKeys = ['年', '月', '日'] as const;
 const timeKeys = ['时', '分'] as const;
 const locationKeys = ['一级区域', '二级区域', '三级地点'] as const;
-const locationHints = ['国家、城市或大区域', '其中的城区、聚落或片区', '其中的建筑、房间或具体场所'];
-const locationExamples = ['例如：临海市', '例如：老港区', '例如：灯塔街的咖啡馆'];
-const narrativeCopy = {
-  叙事视角: { title: '叙事视角', placeholder: '例如：第二人称（你），贴近当下感受与即时互动' },
-  文风: { title: '文字风格', placeholder: '例如：注重现场细节与对话，少用华丽比喻' },
-  节奏: { title: '叙事节奏', placeholder: '例如：节奏适中，留出充分的日常交流与环境观察空间' },
-  体验倾向: { title: '核心体验', placeholder: '例如：日常探索、悬疑推进，偶尔带有轻松互动' },
-};
-const narrativeKeys = ['叙事视角', '文风', '节奏', '体验倾向'] as const;
+const locations = [
+  { label: '区域', example: '临海市' },
+  { label: '片区', example: '老港区' },
+  { label: '场所', example: '蓝湾酒店' },
+];
+const expanded = ref(false);
+const custom = ref(false);
+const revisionNote = ref('');
+const result = ref<HTMLElement>();
+const situation = ref<HTMLTextAreaElement>();
+const busy = computed(() => props.starting || props.openingGenerating || !!props.aiBusyKey);
+const invalid = computed(() => openingInputError(props.form));
+const aloneLabel = computed(() => (props.form.主角.启用 ? '仅主角出场' : '都不出场'));
 const namedCharacters = computed(() =>
   props.form.重要角色.map((item, index) => ({ index, name: item.姓名.trim() })).filter(item => item.name),
 );
-const localRevisionNote = ref('');
+const summary = computed(() => {
+  const { 故事起始日期: date, 开局 } = props.form;
+  const when = [
+    ...dateKeys.map(key => date[key] && date[key] + key),
+    ...timeKeys.map(key => 开局.时间[key] && 开局.时间[key] + key),
+  ].join('');
+  const who = 开局.不安排配角
+    ? aloneLabel.value
+    : 开局.在场角色
+        .map(i => props.form.重要角色[i]?.姓名)
+        .filter(Boolean)
+        .join('、');
+  return [when, ...Object.values(开局.起始地点), who].filter(Boolean).join(' · ');
+});
+function when(scene: OpeningScene) {
+  const { 年, 月, 日 } = scene.故事起始日期;
+  const { 时, 分 } = scene.开局.时间;
+  return `${年}年${月}月${日}日 ${时.padStart(2, '0')}:${分.padStart(2, '0')}`;
+}
+function where(scene: OpeningScene) {
+  return Object.values(scene.开局.起始地点).join(' / ');
+}
+function who(scene: OpeningScene, includeHero = true) {
+  return [
+    includeHero && props.form.主角.启用 ? '主角' : '',
+    ...scene.开局.在场角色.map(i => props.form.重要角色[i]?.姓名),
+  ]
+    .filter(Boolean)
+    .join('、');
+}
+function today() {
+  const d = new Date();
+  props.form.故事起始日期 = { 年: String(d.getFullYear()), 月: String(d.getMonth() + 1), 日: String(d.getDate()) };
+}
+function clearDetails() {
+  props.form.故事起始日期 = { 年: '', 月: '', 日: '' };
+  Object.assign(props.form.开局, {
+    时间: { 时: '', 分: '' },
+    起始地点: { 一级区域: '', 二级区域: '', 三级地点: '' },
+    在场角色: [],
+  });
+  delete props.form.开局.不安排配角;
+}
+function openCustom() {
+  custom.value = true;
+  void nextTick(() => situation.value?.focus());
+}
+function generate(action: OpeningAction) {
+  if (invalid.value) {
+    expanded.value = true;
+    void nextTick(() => document.querySelector<HTMLElement>('.coordinates [aria-invalid="true"]')?.focus());
+    return;
+  }
+  emit('generate', action);
+}
+function revise(event?: KeyboardEvent) {
+  if (!event?.isComposing && revisionNote.value.trim() && !busy.value && props.scene)
+    emit('generate', 'write', props.scene, revisionNote.value.trim());
+}
+watch(
+  () => props.openingPreview,
+  () => {
+    revisionNote.value = '';
+  },
+);
+watch(
+  [() => props.scene, () => props.choices, () => props.openingPreview],
+  () => {
+    if (!props.starting && !props.started && result.value) {
+      result.value.focus({ preventScroll: true });
+      result.value.scrollIntoView({ block: 'nearest' });
+    }
+  },
+  { flush: 'post' },
+);
 </script>
 <style scoped>
-.layer-container {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
+.opening {
+  max-width: 680px;
+  margin: 0 auto;
 }
-
-.layer-banner {
-  background: var(--paper-subtle);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg);
-  padding: 16px 20px;
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
+h2 {
+  margin: 12px 0;
+  font-size: 21px;
 }
-
-.banner-badge {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--brass);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin-bottom: 4px;
-}
-
-.banner-title {
-  margin: 0 0 4px;
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--ink-heading);
-}
-
-.banner-desc {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--ink-muted);
-  line-height: 1.45;
-}
-
-.layer-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-/* 签发与第一幕生成板块 */
-.signing-section {
-  margin-top: 10px;
-  background: var(--paper-elevated);
-  border: 1px solid var(--brass-border);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-  box-shadow: var(--shadow-md);
-}
-
-.signing-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 14px;
-}
-
-.signing-head-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  min-width: 0;
-}
-
-.signing-kicker {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--brass);
-  letter-spacing: 0.08em;
-}
-
-.signing-title {
-  margin: 2px 0 0;
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--ink-heading);
-}
-
-.generate-preview-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  background: var(--paper-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--cinnabar);
-  transition: all 0.18s ease;
-}
-
-.generate-preview-btn:hover:not(:disabled) {
-  background: var(--cinnabar-soft);
-  border-color: var(--cinnabar);
-}
-
-.generate-preview-btn.is-busy {
-  background: var(--cinnabar-soft);
-  border-color: var(--cinnabar);
-}
-
-.signing-placeholder {
-  padding: 24px;
-  text-align: center;
-  color: var(--ink-muted);
-  font-size: 13px;
-  background: var(--paper-base);
-  border-radius: var(--radius-md);
-}
-
-.opening-loading-skeleton {
-  padding: 20px;
-  background: var(--paper-base);
-  border-radius: var(--radius-md);
-}
-
-.skeleton-line {
-  height: 12px;
-  background: var(--border-subtle);
-  border-radius: 4px;
-  margin-bottom: 10px;
-  animation: pulse 1.5s infinite ease-in-out;
-}
-.skeleton-line.full {
-  width: 100%;
-}
-.skeleton-line.three-quarter {
-  width: 75%;
-}
-.skeleton-line.half {
-  width: 50%;
-}
-.skeleton-text {
+h3 small,
+.settings small {
+  font-weight: 400;
   font-size: 12px;
-  color: var(--ink-muted);
-  margin-top: 14px;
 }
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.4;
-  }
-  50% {
-    opacity: 0.8;
-  }
+.full {
+  width: 100%;
+  margin-top: 12px;
+  min-height: 48px;
 }
-
-.opening-preview-box {
+.direct {
+  margin-top: 6px;
+}
+.note {
+  text-align: center;
+  margin: 8px 0 16px;
+}
+.route,
+.choice,
+.settings,
+.idea {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  width: 100%;
+  border-radius: 0;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 16px 2px;
+  border-top: 1px solid var(--rule);
+  color: var(--text);
+  gap: 13px;
+  line-height: 1.55;
+  font-weight: 400;
 }
-
-.stale-warning {
+.route > svg:first-child {
+  color: var(--accent);
+}
+.route > svg:last-child,
+.settings svg:last-child {
+  color: var(--muted);
+  margin-left: auto;
+}
+.route strong,
+.choice strong {
+  font-size: 17px;
+}
+.route small {
+  display: block;
+  margin-top: 2px;
+}
+.idea {
+  padding: 10px 12px;
+  justify-content: space-between;
+  background: var(--tint);
+  border: 0;
+  border-radius: 6px;
+  margin-bottom: 10px;
+}
+.idea span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.settings {
+  gap: 7px;
+  font-weight: 600;
+  padding: 13px 0;
+  color: var(--muted);
+}
+.settings small {
+  margin-left: auto;
+}
+.settings small + svg:last-child {
+  margin-left: 0;
+}
+.up {
+  transform: rotate(180deg);
+}
+.summary {
+  margin: -4px 0 10px;
+  color: var(--accent);
+}
+.details {
+  padding-bottom: 8px;
+}
+.actions {
+  border-top: 1px solid var(--rule);
+  margin-top: 8px;
+  padding-top: 8px;
+  justify-content: space-between;
+}
+#situation {
+  min-height: 98px;
+  line-height: 1.75;
+  padding: 10px 13px;
+}
+#situation + p {
+  margin: 6px 0 16px;
+}
+.choices,
+.preview {
+  outline: 0;
+}
+.choice {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.choice-heading,
+.done {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: var(--brass-soft);
-  border: 1px solid var(--brass-border);
-  border-radius: var(--radius-sm);
-  font-size: 11.5px;
-  color: var(--brass);
+  color: var(--accent);
+  gap: 10px;
 }
-
-.preview-text-scroll {
-  max-height: 320px;
-  overflow-y: auto;
-  background: var(--paper-base);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  padding: 16px;
+.choice-heading {
+  justify-content: space-between;
 }
-
-.preview-text {
-  margin: 0;
-  font-family: var(--font-body);
-  font-size: 13.5px;
-  line-height: 1.7;
-  color: var(--ink-body);
-  white-space: pre-wrap;
-  word-break: break-word;
+.done {
+  justify-content: center;
 }
-
-.revision-input-row {
+.choice small {
+  line-height: 1.5;
+}
+.scene-info {
   display: flex;
-  gap: 8px;
-}
-
-.revision-input {
-  flex: 1;
-}
-
-.revision-btn {
-  padding: 6px 14px;
-  background: var(--paper-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ink-heading);
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.revision-btn:hover:not(:disabled) {
-  background: var(--paper-elevated);
-  border-color: var(--brass-border);
-}
-
-.signing-actions {
-  display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 13px;
   margin-top: 4px;
 }
-
-.confirm-signing-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 24px;
-  background: var(--cinnabar);
-  border: 1px solid var(--cinnabar-hover);
-  border-radius: var(--radius-pill);
-  font-size: 14px;
-  font-weight: 600;
-  color: #fff;
-  box-shadow: 0 2px 10px var(--cinnabar-glow);
-  transition: all 0.2s ease;
+.preview-text {
+  margin: 14px 0 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+  white-space: pre-wrap;
+  font-size: 17px;
+  line-height: 1.95;
+  font-family: var(--book);
 }
-
-.confirm-signing-btn:hover:not(:disabled) {
-  background: var(--cinnabar-hover);
-  box-shadow: 0 4px 16px var(--cinnabar-glow);
-  transform: translateY(-1px);
-}
-
-.confirm-signing-btn:disabled {
-  opacity: 0.5;
-  transform: none;
-}
-
-.stamp-icon {
-  color: #fff;
-}
-
-@media (max-width: 768px) {
-  .signing-head {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-  }
-  .signing-head-actions {
-    align-items: flex-start;
-  }
-}
-
-.coordinate-fields {
-  min-width: 0;
-  margin: 0;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg);
-  padding: 16px;
-  background: var(--paper-subtle);
-}
-.coordinate-title,
-.coordinate-fields summary {
-  font-weight: 600;
-  color: var(--ink-heading);
-  font-size: 14px;
-}
-.coordinate-fields summary {
-  cursor: pointer;
-}
-.coordinate-grid {
+.coordinates {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: 1fr 1.18fr;
+  gap: 20px;
+  margin: 8px 0 14px;
 }
-.coordinate-grid label {
-  color: var(--ink-body);
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-}
-.coordinate-grid input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-.time-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.coordinate-hint {
-  font-size: 13px;
-  color: var(--ink-muted);
-  line-height: 1.6;
-}
+.date-grid,
+.time-grid,
 .location-grid,
-.layer-fields {
+.revision {
   display: grid;
-  gap: 14px;
-  min-width: 0;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 8px;
 }
-.presence-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  font-size: 14px;
+.time-grid,
+.location-grid {
+  grid-template-columns: 1fr 1fr;
 }
-.banner-badge {
+.location-grid label:last-child {
+  grid-column: 1/-1;
+}
+.time-grid,
+.revision {
+  margin-top: 8px;
+}
+.revision {
+  grid-template-columns: 1fr auto;
+}
+label {
+  position: relative;
+}
+.date-grid span,
+.time-grid span,
+.location-grid span {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  color: var(--muted);
+}
+.date-grid input[type='text'],
+.time-grid input[type='text'] {
+  padding-inline: 4px 22px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.location-grid span {
+  right: auto;
+  left: 8px;
   font-size: 12px;
 }
-
-.dossier-input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  background: var(--paper-base);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  color: var(--ink-body);
-  font-size: 13.5px;
-  line-height: 1.55;
+.location-grid input[type='text'] {
+  padding-inline: 38px 5px;
 }
-.dossier-input:focus {
-  outline: none;
-  border-color: var(--brass);
-  box-shadow: 0 0 0 2px var(--brass-soft);
-}
-.coordinate-title {
-  margin: 0 0 12px;
-  line-height: 1.6;
-}
-.location-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  justify-content: space-between;
-}
-.location-heading .coordinate-title {
-  margin: 0;
-}
-.location-grid label {
-  color: var(--ink-body);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.error {
+  margin-top: 4px;
   font-size: 13px;
-  min-width: 0;
+}
+@media (max-width: 720px) {
+  .coordinates {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+}
+@media (max-width: 340px) {
+  .route {
+    gap: 9px;
+  }
+  .route small {
+    font-size: 12px;
+  }
+  .settings {
+    gap: 4px;
+  }
 }
 </style>

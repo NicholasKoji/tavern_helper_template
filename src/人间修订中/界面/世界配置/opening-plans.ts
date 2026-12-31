@@ -1,11 +1,20 @@
 import { z } from 'zod';
 import type { OpeningFormSnapshot } from './opening';
-import { emptyWorldSections } from './world-fields';
+import { worldEntrySchema } from './world-building';
 
-export const OPENING_PLAN_SCHEMA_VERSION = 3 as const;
-export const OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v3';
+export const OPENING_PLAN_SCHEMA_VERSION = 5 as const;
+export const OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v5';
+export const V4_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v4';
+export const V3_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v3';
 export const LEGACY_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v1';
 export const PREVIOUS_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v2';
+export const OPENING_PLAN_STORAGE_KEYS = [
+  OPENING_PLAN_STORAGE_KEY,
+  V4_OPENING_PLAN_STORAGE_KEY,
+  V3_OPENING_PLAN_STORAGE_KEY,
+  PREVIOUS_OPENING_PLAN_STORAGE_KEY,
+  LEGACY_OPENING_PLAN_STORAGE_KEY,
+];
 const MAX_PLANS = 100;
 const MAX_TEXT_LENGTH = 16000;
 
@@ -48,6 +57,8 @@ const openingCharacterSchema = z
     身体特征: textField,
     身份: textField,
     关系定位: textField,
+    当前状态: textField.optional(),
+    当前想法: textField.optional(),
     好感度: z.number().int().min(0).max(100),
     罩杯: textField,
     性格主色: textField,
@@ -61,20 +72,9 @@ export const openingFormSnapshotSchema = z
   .object({
     让现实编辑器参与世界观生成: z.boolean(),
     故事起始日期: openingDateSchema,
-    世界基础: z
-      .object({
-        世界概况: textField,
-        底层规律: textField,
-        地理生态与资源: textField,
-        居民与族群: textField,
-        技术与特殊力量: textField,
-      })
-      .strict(),
-    社会生活: z
-      .object({ 权力与制度: textField, 经济与基础设施: textField, 文化信仰与价值观: textField, 日常生活: textField })
-      .strict(),
-    历史与现状: z.object({ 关键历史: textField, 当下局势: textField, 主要势力与关系: textField }).strict(),
-    叙事偏好: z.object({ 叙事视角: textField, 文风: textField, 节奏: textField, 体验倾向: textField }).strict(),
+    世界设定: z
+      .array(worldEntrySchema)
+      .refine(entries => new Set(entries.map(entry => entry.标题)).size === entries.length, '世界设定不能重名'),
     主角: z
       .object({
         启用: z.boolean(),
@@ -93,6 +93,7 @@ export const openingFormSnapshotSchema = z
         性格主色: textField,
         性格与声音: textField,
         补充设定: textField,
+        当前状态: textField.optional(),
         穿着: clothingSchema,
         私密状态: privateStatusSchema,
       })
@@ -103,11 +104,15 @@ export const openingFormSnapshotSchema = z
         起始地点: z.object({ 一级区域: textField, 二级区域: textField, 三级地点: textField }).strict(),
         时间: z.object({ 时: datePartField, 分: datePartField }).strict(),
         在场角色: z.array(z.number().int().min(0).max(31)).max(32),
+        不安排配角: z.boolean().optional(),
         初始情境: textField,
       })
       .strict(),
     现实编辑器: z
       .object({
+        知晓范围: z.enum(['无人知晓', '仅主角', '部分角色', '所有人']).optional(),
+        其他知情人: textField.optional(),
+        可见范围: z.enum(['仅主角可见', '知情人可见', '任何人都不可见']).optional(),
         表现形式: textField,
         可见与知晓: textField,
         可修改范围: z.array(editorScope).max(3),
@@ -232,13 +237,23 @@ function migrateOpeningPlanV2(value: RecordLike): RecordLike {
   const grounding = asRecord(old.世界落地与开场准备, '旧开场');
   const narrative = asRecord(old.体验与叙事方向, '旧叙事');
   const protagonist = asRecord(old.主角, '主角');
-  const sections = emptyWorldSections();
   const merge = (...values: unknown[]) => [...new Set(values.map(asText).filter(Boolean))].join('\n');
-  sections.世界基础.世界概况 = asText(world.时代与舞台);
-  sections.世界基础.底层规律 = merge(world.世界规则, grounding.必要规则);
-  sections.社会生活.日常生活 = merge(world.社会后果, grounding.日常秩序);
-  sections.历史与现状.当下局势 = asText(world.核心矛盾与推进);
-  sections.历史与现状.主要势力与关系 = asText(grounding.组织势力);
+  const sections = {
+    世界基础: {
+      世界概况: asText(world.时代与舞台),
+      底层规律: merge(world.世界规则, grounding.必要规则),
+      地理生态与资源: '',
+      居民与族群: '',
+      技术与特殊力量: '',
+    },
+    社会生活: {
+      权力与制度: '',
+      经济与基础设施: '',
+      文化信仰与价值观: '',
+      日常生活: merge(world.社会后果, grounding.日常秩序),
+    },
+    历史与现状: { 关键历史: '', 当下局势: asText(world.核心矛盾与推进), 主要势力与关系: asText(grounding.组织势力) },
+  };
   // 分隔只用于旧文件迁移；新版签发逐字段写入，绝不再次拆分名称。
   const parts = asText(grounding.起始地点)
     .split(/\s*(?:\/|／|>|＞|｜|·)\s*/)
@@ -254,12 +269,6 @@ function migrateOpeningPlanV2(value: RecordLike): RecordLike {
       让现实编辑器参与世界观生成: old.让现实编辑器参与世界观生成,
       故事起始日期: old.故事起始日期,
       ...sections,
-      叙事偏好: {
-        叙事视角: narrative.叙事视角,
-        文风: narrative.文风,
-        节奏: '',
-        体验倾向: merge(narrative.故事体验, narrative.冲突与成长),
-      },
       主角: { ...protagonist, 补充设定: merge(protagonist.补充设定, narrative.主角处境) },
       重要角色: old.重要角色,
       开局: {
@@ -273,19 +282,56 @@ function migrateOpeningPlanV2(value: RecordLike): RecordLike {
   };
 }
 
-const openingPlanMigrations: Record<number, Migration> = { 1: migrateOpeningPlanV1, 2: migrateOpeningPlanV2 };
-const openingPlanLibraryMigrations: Record<number, Migration> = {
-  1: value => ({
-    ...value,
-    schemaVersion: 2,
-    plans: (Array.isArray(value.plans) ? value.plans : []).map(plan => migrateOpeningPlanV1(asRecord(plan, 'v1 方案'))),
-  }),
-  2: value => ({
-    ...value,
-    schemaVersion: 3,
-    plans: (Array.isArray(value.plans) ? value.plans : []).map(plan => migrateOpeningPlanPayload(plan)),
-  }),
+function migrateOpeningPlanV3(value: RecordLike): RecordLike {
+  const { 叙事偏好: _obsolete, ...snapshot } = asRecord(value.表单快照, 'v3 表单快照');
+  return { ...value, schemaVersion: 4, 表单快照: snapshot };
+}
+
+// 旧版十二道题只用于读入存档，保留原题名和答案，不替玩家补齐留白。
+const legacyWorldSchema = z.object({
+  世界基础: z
+    .object({
+      世界概况: textField,
+      底层规律: textField,
+      地理生态与资源: textField,
+      居民与族群: textField,
+      技术与特殊力量: textField,
+    })
+    .strict(),
+  社会生活: z
+    .object({ 权力与制度: textField, 经济与基础设施: textField, 文化信仰与价值观: textField, 日常生活: textField })
+    .strict(),
+  历史与现状: z.object({ 关键历史: textField, 当下局势: textField, 主要势力与关系: textField }).strict(),
+});
+function migrateOpeningPlanV4(value: RecordLike): RecordLike {
+  const old = asRecord(value.表单快照, 'v4 表单快照');
+  const { 世界基础, 社会生活, 历史与现状, ...other } = old;
+  const sections = legacyWorldSchema.parse({ 世界基础, 社会生活, 历史与现状 });
+  const 世界设定 = Object.values(sections).flatMap(group =>
+    Object.entries(group)
+      .filter(([, content]) => content.trim())
+      .map(([标题, 内容]) => ({ 标题, 内容 })),
+  );
+  return { ...value, schemaVersion: 5, 表单快照: { ...other, 世界设定 } };
+}
+
+const openingPlanMigrations: Record<number, Migration> = {
+  1: migrateOpeningPlanV1,
+  2: migrateOpeningPlanV2,
+  3: migrateOpeningPlanV3,
+  4: migrateOpeningPlanV4,
 };
+const openingPlanLibraryMigrations: Record<number, Migration> = {
+  1: migratePlanLibrary,
+  2: migratePlanLibrary,
+  3: migratePlanLibrary,
+  4: migratePlanLibrary,
+};
+
+function migratePlanLibrary(value: RecordLike): RecordLike {
+  if (!Array.isArray(value.plans)) throw new Error('方案库缺少方案列表');
+  return { ...value, schemaVersion: OPENING_PLAN_SCHEMA_VERSION, plans: value.plans.map(migrateOpeningPlanPayload) };
+}
 
 function migrateVersioned(value: unknown, label: string, migrations: Record<number, Migration>): RecordLike {
   let record = asRecord(value, label);
@@ -402,20 +448,12 @@ function writeOpeningPlanLibraryPayload(storage: Storage, plans: readonly Openin
 
 export function readOpeningPlans(storage: Storage | null = getBrowserStorage()): OpeningPlan[] {
   if (!storage) return [];
-  const keys = [OPENING_PLAN_STORAGE_KEY, PREVIOUS_OPENING_PLAN_STORAGE_KEY, LEGACY_OPENING_PLAN_STORAGE_KEY];
-  for (const key of keys) {
+  for (const key of OPENING_PLAN_STORAGE_KEYS) {
     const raw = storage.getItem(key);
     if (!raw) continue;
     try {
-      const plans = parseOpeningPlanLibraryPayload(JSON.parse(raw));
-      if (key !== OPENING_PLAN_STORAGE_KEY) {
-        try {
-          writeOpeningPlanLibraryPayload(storage, plans);
-        } catch (error) {
-          console.warn('[人间修订中·世界配置] 旧方案库迁移后写入 v3 失败，将继续使用已读取方案', error);
-        }
-      }
-      return plans;
+      // 读取旧库只在内存中转换，玩家主动保存时才写入新库，保留旧版原件。
+      return parseOpeningPlanLibraryPayload(JSON.parse(raw));
     } catch (error) {
       console.warn(`[人间修订中·世界配置] 本地方案库读取失败：${key}`, error);
     }

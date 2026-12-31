@@ -1,3 +1,5 @@
+import type { WorldEntry } from './world-building';
+
 export type EditorScope = '世界' | '区域' | '个人';
 
 export type OpeningDateSnapshot = {
@@ -34,6 +36,8 @@ export type OpeningCharacterSnapshot = {
   身份: string;
   关系定位: string;
   好感度: number;
+  当前状态?: string;
+  当前想法?: string;
   罩杯: string;
   性格主色: string;
   性格与声音: string;
@@ -42,12 +46,10 @@ export type OpeningCharacterSnapshot = {
 };
 
 export type OpeningFormSnapshot = {
+  /** 保留旧方案字段名，现在只表示开场前编辑器是否已存在。 */
   让现实编辑器参与世界观生成: boolean;
   故事起始日期: OpeningDateSnapshot;
-  世界基础: { 世界概况: string; 底层规律: string; 地理生态与资源: string; 居民与族群: string; 技术与特殊力量: string };
-  社会生活: { 权力与制度: string; 经济与基础设施: string; 文化信仰与价值观: string; 日常生活: string };
-  历史与现状: { 关键历史: string; 当下局势: string; 主要势力与关系: string };
-  叙事偏好: { 叙事视角: string; 文风: string; 节奏: string; 体验倾向: string };
+  世界设定: WorldEntry[];
   主角: {
     启用: boolean;
     性别: string;
@@ -63,6 +65,7 @@ export type OpeningFormSnapshot = {
     性格主色: string;
     性格与声音: string;
     补充设定: string;
+    当前状态?: string;
     穿着: ClothingSnapshot;
     私密状态: PrivateStatusSnapshot;
   };
@@ -71,9 +74,13 @@ export type OpeningFormSnapshot = {
     起始地点: { 一级区域: string; 二级区域: string; 三级地点: string };
     时间: { 时: string; 分: string };
     在场角色: number[];
+    不安排配角?: boolean;
     初始情境: string;
   };
   现实编辑器: {
+    知晓范围?: '无人知晓' | '仅主角' | '部分角色' | '所有人';
+    其他知情人?: string;
+    可见范围?: '仅主角可见' | '知情人可见' | '任何人都不可见';
     表现形式: string;
     可见与知晓: string;
     可修改范围: EditorScope[];
@@ -110,7 +117,7 @@ export type OpeningPatchOptions = {
 };
 
 /**
- * 当前产品没有“关闭现实编辑器”的独立选项。顶部复选框只决定世界观生成是否融合编辑器，
+ * 编辑器页的开关只决定开场时是否首次出现，
  * 签发后的编辑器 Chat Lore 与 MVU 状态始终生效。
  */
 export const REALITY_EDITOR_ENABLED = true;
@@ -134,16 +141,14 @@ function section(title: string, rows: Array<[string, unknown]>): string {
     : '';
 }
 
-export function shouldIncludeRealityEditorInWorldGeneration(snapshot: OpeningFormSnapshot): boolean {
-  return snapshot.让现实编辑器参与世界观生成;
-}
-
 export function buildWorldChatLoreContent(snapshot: OpeningFormSnapshot): string {
   return [
-    '# 本会话世界与叙事设定',
-    '本条只记录玩家已填写并签发的设定。空项不构成事实，不自动补全为世界规则；本聊天的明确设定优先于通用默认。',
-    ...(['世界基础', '社会生活', '历史与现状', '叙事偏好'] as const).map(key =>
-      section(key, Object.entries(snapshot[key])),
+    '# 本会话世界与开局设定',
+    '这里记录玩家确认的世界背景。其余部分保持开放，本聊天的明确设定优先于通用默认。',
+    '本条只约定世界与场景事实。正文写法遵循当前酒馆预设和玩家要求，剧情推进由玩家决定。',
+    section(
+      '世界设定',
+      snapshot.世界设定.map(({ 标题, 内容 }) => [标题, 内容]),
     ),
     section('开局坐标', [
       ...Object.entries(snapshot.开局.起始地点),
@@ -162,8 +167,38 @@ export function buildWorldChatLoreContent(snapshot: OpeningFormSnapshot): string
     .join('\n\n');
 }
 
+// 旧方案继续使用原先的自由文本。新方案只把当前生效的选项交给正文和聊天世界书。
+export function storyEditor(snapshot: OpeningFormSnapshot) {
+  const { 知晓范围, 其他知情人, 可见范围, ...editor } = snapshot.现实编辑器;
+  if (!知晓范围) return editor;
+  if (知晓范围 === '无人知晓' || !snapshot.主角.启用) {
+    return {
+      ...editor,
+      表现形式: '不在剧情中显现',
+      记忆保留: !snapshot.主角.启用 && editor.记忆保留 === '只有主角保留' ? '修改前后都不保留' : editor.记忆保留,
+      可见与知晓: '任何人都不可见。包括主角在内，所有角色都不知道编辑器存在。只有屏幕外的玩家可以修改规则。',
+      自主执行: '禁止自行修改现实',
+      限制与代价: '',
+      自然语言修改: '',
+    };
+  }
+  const who = 知晓范围 === '部分角色' ? (其他知情人?.trim() ? '主角和' + 其他知情人.trim() : '仅主角') : 知晓范围;
+  const sight =
+    可见范围 === '任何人都不可见'
+      ? 可见范围
+      : 可见范围 === '知情人可见' && who !== '仅主角'
+        ? '所有知情人可见'
+        : '仅主角可见';
+  return {
+    ...editor,
+    表现形式: sight === '任何人都不可见' ? '无形接收主角指令' : editor.表现形式,
+    可见与知晓: who + '知晓编辑器存在。' + sight + '。剧情中只有主角能下令。',
+    自主执行: editor.自主执行 === 'D-完全禁止' ? '只在主角下令时修改现实，已有规则继续生效。' : editor.自主执行,
+  };
+}
+
 export function buildEditorChatLoreContent(snapshot: OpeningFormSnapshot): string {
-  const editor = snapshot.现实编辑器;
+  const editor = storyEditor(snapshot);
   return [
     '# 本会话现实编辑器设定',
     '本条只记录当前聊天的现实编辑器固定机制、可见边界、限制与玩家签发约定；运行中的显现状态和最近反馈只保存在 MVU 的 /现实编辑器。',
@@ -205,6 +240,8 @@ export function parseOpeningDate(value: OpeningDateSnapshot): { 年: number; 月
   if (parts.some(part => !/^\d+$/.test(part))) return null;
   const [年, 月, 日] = parts.map(Number);
   if (年 < 1 || 年 > 9999 || 月 < 1 || 月 > 12 || 日 < 1 || 日 > 31) return null;
+  const leap = 年 % 4 === 0 && (年 % 100 !== 0 || 年 % 400 === 0);
+  if (日 > [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][月 - 1]) return null;
   return { 年, 月, 日 };
 }
 
@@ -304,7 +341,7 @@ function buildProtagonistState(snapshot: OpeningFormSnapshot, options: OpeningPa
     },
     性格: { 底色: optionalText(protagonist.性格与声音), 主色调: optionalText(protagonist.性格主色) },
     补充设定: optionalText(protagonist.补充设定),
-    当前状态: '',
+    当前状态: optionalText(protagonist.当前状态),
     穿着: normalizeClothing(protagonist.穿着),
     私密状态: normalizePrivateStatus(protagonist.私密状态),
   };
@@ -329,9 +366,9 @@ function buildNpcState(character: OpeningCharacterSnapshot): Record<string, unkn
       身体特征: optionalText(character.身体特征),
     },
     性格: { 底色: optionalText(character.性格与声音), 主色调: optionalText(character.性格主色) },
-    当前状态: '',
+    当前状态: optionalText(character.当前状态),
     穿着: normalizeClothing(character.穿着),
-    当前想法: '',
+    当前想法: optionalText(character.当前想法),
     私密状态: normalizePrivateStatus(character.私密状态),
   };
 }
@@ -358,7 +395,11 @@ export function buildOpeningState(
         .map(character => [optionalText(character.姓名), buildNpcState(character)]),
     ),
     现实编辑器: {
-      是否显现: true,
+      是否显现:
+        !snapshot.现实编辑器.知晓范围 ||
+        (snapshot.主角.启用 &&
+          snapshot.现实编辑器.知晓范围 !== '无人知晓' &&
+          snapshot.现实编辑器.可见范围 !== '任何人都不可见'),
       状态: '正常',
       最近反馈: '开场已签发，等待玩家提出第一项修改。',
     },

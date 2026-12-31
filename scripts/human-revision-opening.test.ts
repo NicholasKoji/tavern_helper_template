@@ -16,6 +16,12 @@ import {
   type OpeningFormSnapshot,
 } from '../src/人间修订中/界面/世界配置/opening';
 import {
+  openingInputError,
+  parseScenes,
+  sceneComplete,
+  withOpeningScene,
+} from '../src/人间修订中/界面/世界配置/opening-scenes';
+import {
   commitCurrentChatLore,
   rollbackChatLoreMutation,
   verifyChatLoreMutation,
@@ -27,11 +33,17 @@ import {
   parseOpeningPlanJson,
   serializeOpeningPlan,
   readOpeningPlans,
+  writeOpeningPlans,
+  V4_OPENING_PLAN_STORAGE_KEY,
+  V3_OPENING_PLAN_STORAGE_KEY,
   OPENING_PLAN_STORAGE_KEY,
   PREVIOUS_OPENING_PLAN_STORAGE_KEY,
   LEGACY_OPENING_PLAN_STORAGE_KEY,
   parseOpeningPlan,
 } from '../src/人间修订中/界面/世界配置/opening-plans';
+
+import { reviseWorld } from '../src/人间修订中/界面/世界配置/world-building';
+import { castContext, parseCast, selectCast } from '../src/人间修订中/界面/世界配置/character-creation';
 
 const legacySnapshot = {
   让现实编辑器参与世界观生成: true,
@@ -104,11 +116,9 @@ const snapshot: OpeningFormSnapshot = parseOpeningPlan({
   表单快照: legacySnapshot,
 }).表单快照;
 
-// Six-layer contracts: blanks, structured locations, selection/time and migration.
+// Opening form contracts: blanks, structured locations, selection/time and migration.
 const sparse = structuredClone(snapshot);
-for (const key of ['世界基础', '社会生活', '历史与现状', '叙事偏好'] as const) {
-  for (const field of Object.keys(sparse[key])) (sparse[key] as Record<string, string>)[field] = '  ';
-}
+sparse.世界设定 = [];
 sparse.开局.初始情境 = '';
 sparse.开局.起始地点 = { 一级区域: ' A / B ', 二级区域: ' 东区·北侧 ', 三级地点: ' 房间 > 里间 ' };
 sparse.开局.时间 = { 时: '0', 分: '05' };
@@ -120,8 +130,46 @@ const sparseState = buildOpeningState(sparse) as any;
 assert.deepEqual(sparseState.当前场景.地点, { 一级区域: 'A / B', 二级区域: '东区·北侧', 三级地点: '房间 > 里间' });
 assert.deepEqual(sparseState.当前场景.时间, { 时: 0, 分: 5 });
 assert.equal(sparseState.当前场景.摘要, '');
-const plan = createOpeningPlan('六层回读', '', sparse, new Date('2026-01-01T00:00:00Z'));
-assert.equal(plan.schemaVersion, 3);
+const plan = createOpeningPlan('开场回读', '', sparse, new Date('2026-01-01T00:00:00Z'));
+assert.equal(plan.schemaVersion, 5);
+assert.ok(!('叙事偏好' in snapshot));
+assert.ok(snapshot.主角.补充设定.includes(legacySnapshot.体验与叙事方向.主角处境));
+const { 世界设定: _world, ...base } = sparse;
+const oldFields = {
+  世界基础: { 世界概况: '', 底层规律: '', 地理生态与资源: '', 居民与族群: '', 技术与特殊力量: '' },
+  社会生活: { 权力与制度: '', 经济与基础设施: '', 文化信仰与价值观: '', 日常生活: '' },
+  历史与现状: { 关键历史: '', 当下局势: '', 主要势力与关系: '' },
+};
+const v4Plan = {
+  ...plan,
+  schemaVersion: 4,
+  表单快照: {
+    ...base,
+    ...oldFields,
+    世界基础: { ...oldFields.世界基础, 世界概况: '海边小镇', 底层规律: '无' },
+    历史与现状: { ...oldFields.历史与现状, 关键历史: '旧渡口停航' },
+  },
+};
+const converted = parseOpeningPlan(v4Plan);
+assert.deepEqual(converted.表单快照.世界设定, [
+  { 标题: '世界概况', 内容: '海边小镇' },
+  { 标题: '底层规律', 内容: '无' },
+  { 标题: '关键历史', 内容: '旧渡口停航' },
+]);
+const v3Plan = {
+  ...plan,
+  schemaVersion: 3,
+  表单快照: {
+    ...base,
+    ...oldFields,
+    叙事偏好: { 叙事视角: '第一人称', 文风: '旧文风', 节奏: '旧节奏', 体验倾向: '旧倾向' },
+  },
+};
+assert.deepEqual(parseOpeningPlanJson(JSON.stringify(v3Plan)), plan);
+assert.doesNotMatch(
+  buildChatLoreSpecs(parseOpeningPlan(v3Plan).表单快照)[0].content,
+  /叙事偏好|第一人称|旧文风|旧节奏|旧倾向/,
+);
 assert.deepEqual(parseOpeningPlanJson(serializeOpeningPlan(plan)), plan);
 const v2Snapshot = {
   ...legacySnapshot,
@@ -132,12 +180,17 @@ const v2Snapshot = {
 const v2Plan = { ...plan, schemaVersion: 2, 表单快照: v2Snapshot };
 const migrated = parseOpeningPlan(v2Plan);
 assert.deepEqual(migrated.表单快照.故事起始日期, v2Snapshot.故事起始日期);
-assert.equal(migrated.表单快照.世界基础.世界概况, legacySnapshot.世界与故事骨架.时代与舞台);
+assert.equal(
+  migrated.表单快照.世界设定.find(e => e.标题 === '世界概况')?.内容,
+  legacySnapshot.世界与故事骨架.时代与舞台,
+);
 assert.deepEqual(migrated.表单快照.开局.起始地点, { 一级区域: '东港', 二级区域: '旧城区', 三级地点: '雾灯旧书店' });
 assert.deepEqual(migrated.表单快照.现实编辑器, snapshot.现实编辑器);
 assert.deepEqual(migrated.表单快照.重要角色, snapshot.重要角色);
 assert.equal('体验与叙事方向' in migrated.表单快照, false);
 for (const [key, version, payload] of [
+  [V4_OPENING_PLAN_STORAGE_KEY, 4, v4Plan],
+  [V3_OPENING_PLAN_STORAGE_KEY, 3, v3Plan],
   [PREVIOUS_OPENING_PLAN_STORAGE_KEY, 2, v2Plan],
   [LEGACY_OPENING_PLAN_STORAGE_KEY, 1, { ...plan, schemaVersion: 1, 表单快照: legacySnapshot }],
 ] as const) {
@@ -147,12 +200,135 @@ for (const [key, version, payload] of [
     setItem: (name: string, value: string) => entries.set(name, value),
   } as Storage;
   const loaded = readOpeningPlans(storage);
-  assert.equal(loaded[0].schemaVersion, 3);
-  assert.ok(entries.has(OPENING_PLAN_STORAGE_KEY));
-  assert.ok(entries.has(key), 'legacy storage remains recoverable');
+  assert.equal(loaded[0].schemaVersion, 5);
+  assert.ok(!('叙事偏好' in loaded[0].表单快照));
+  assert.equal(entries.has(OPENING_PLAN_STORAGE_KEY), false, 'opening a preview leaves storage alone');
+  writeOpeningPlans(loaded, storage);
+  assert.doesNotMatch(entries.get(OPENING_PLAN_STORAGE_KEY)!, /叙事偏好|旧文风|旧节奏|旧倾向/);
+  assert.equal(
+    entries.get(key),
+    JSON.stringify({ schemaVersion: version, plans: [payload] }),
+    'preserve the old library',
+  );
 }
 assert.throws(() => parseOpeningPlan({ ...plan, schemaVersion: 99 }));
-console.log('six-layer blank/location/time/plan migration contracts: PASS');
+const original = converted.表单快照.世界设定;
+const turn = {
+  回应: '从港口说起。',
+  追问: '以前呢？',
+  方向: ['先聊学校', '以前有船'],
+  改动: [
+    { 操作: '删除', 编号: 1, 标题: '', 内容: '' },
+    { 操作: '改写', 编号: 3, 标题: '旧渡口', 内容: '二十年前停航' },
+    { 操作: '新增', 编号: 0, 标题: '退潮课', 内容: '每个孩子都能看懂潮汐。' },
+  ],
+};
+const revised = reviseWorld(original, turn);
+assert.deepEqual(
+  revised.entries.map(e => e.标题),
+  ['底层规律', '旧渡口', '退潮课'],
+);
+assert.throws(() => reviseWorld(original, { ...turn, 改动: [...turn.改动, turn.改动[1]] }));
+assert.throws(() => reviseWorld(original, { ...turn, 改动: [{ ...turn.改动[0], 编号: 17 }] }));
+assert.equal(original[0].标题, '世界概况');
+const worldPlan = createOpeningPlan('测试世界', '', { ...sparse, 世界设定: revised.entries });
+const lore = buildChatLoreSpecs(parseOpeningPlanJson(serializeOpeningPlan(worldPlan)).表单快照)[0].content;
+assert.match(lore, /退潮课：每个孩子都能看懂潮汐/);
+assert.doesNotMatch(lore, /先聊学校|以前呢|海边小镇/);
+console.log('World edits, lore and v1-v4 plan migration: PASS');
+
+const noHero = castContext({ ...snapshot, 主角: { ...snapshot.主角, 启用: false } }, '不要带入');
+assert.equal(noHero.主角, null);
+const candidate = (姓名: string) => ({
+  姓名,
+  年龄: '34岁',
+  性别: '男',
+  身份: '木工',
+  关系定位: '替街坊修家具',
+  好感度: 26,
+  性格主色: '沉稳',
+  性格与声音: '说话不紧不慢',
+  当前状态: '在等货款',
+  当前想法: '得先把账本找出来',
+  身高: '176cm',
+  体型: '健壮',
+  面容气质: '短发',
+  身体特征: '掌心粗糙',
+  罩杯: '不适用',
+  穿着: { 上装: '棉衫', 下装: '工装裤', 内衣: '棉质', 袜子: '白袜', 鞋子: '皮鞋', 配饰: '无' },
+});
+const castData = {
+  人物: [candidate('赵青'), candidate('黄浩'), candidate('林星')],
+  同批关系: [{ 甲: '赵青', 乙: '黄浩', 关系: '黄浩是赵青的徒弟。' }],
+};
+const batch = parseCast(castData, noHero, 3);
+assert.equal(batch.人物[0].好感度, 0);
+assert.equal(selectCast(batch, ['赵青'])[0].关系定位, '替街坊修家具');
+assert.throws(() => parseCast({ ...castData, 人物: [candidate('林澈')] }, noHero, 1));
+assert.throws(() => parseCast({ ...castData, 人物: [{}] }, noHero, 1));
+assert.throws(() => parseCast({ ...castData, 同批关系: [{ 甲: '不存在', 乙: '赵青', 关系: '邻居' }] }, noHero, 3));
+const chosen = selectCast(batch, ['赵青', '黄浩']);
+const withCast = createOpeningPlan('旧街', '', {
+  ...snapshot,
+  主角: { ...snapshot.主角, 启用: true, 当前状态: '刚回老街' },
+  重要角色: chosen,
+});
+const castState = buildOpeningState(parseOpeningPlanJson(serializeOpeningPlan(withCast)).表单快照) as any;
+assert.deepEqual(Object.keys(castState.NPC序列), ['赵青', '黄浩']);
+assert.equal(castState.主角.当前状态, '刚回老街');
+for (const npc of Object.values(castState.NPC序列) as any[]) {
+  assert.equal(npc.基础信息.年龄, 34);
+  assert.match(npc.基础信息.关系定位, /黄浩是赵青的徒弟/);
+  assert.equal(npc.当前状态, '在等货款');
+  assert.equal(npc.当前想法, '得先把账本找出来');
+  assert.equal(npc.性格.底色, '说话不紧不慢');
+  assert.equal(npc.穿着.上装, '棉衫');
+  assert.equal(npc.外貌.身高, '176cm');
+  assert.deepEqual(npc.私密状态, {});
+}
+console.log('Character choices, relationships and plan to MVU: PASS');
+
+const partial = structuredClone(withCast.表单快照);
+partial.故事起始日期 = { 年: '1996', 月: '', 日: '' };
+partial.开局 = {
+  时间: { 时: '0', 分: '' },
+  起始地点: { 一级区域: '', 二级区域: '', 三级地点: '店里' },
+  在场角色: [],
+  初始情境: '老街重逢',
+};
+const sceneDraft = {
+  标题: '那批货',
+  年: '2024',
+  月: 2,
+  日: '29',
+  时: '14',
+  分: '05',
+  一级区域: '南川市',
+  二级区域: '西街',
+  三级地点: '小店',
+  在场角色: ['黄浩'],
+  初始情境: '黄浩站在柜台后，把货单推过来。',
+};
+const [selected] = parseScenes({ 候选: [sceneDraft] }, partial, 1);
+const resolved = withOpeningScene(partial, selected);
+assert.equal(sceneComplete(resolved), true);
+assert.equal(partial.开局.初始情境, '老街重逢');
+assert.deepEqual(resolved.开局.在场角色, [1]);
+assert.deepEqual(buildOpeningState(resolved).当前场景, {
+  日期: { 年: 1996, 月: 2, 日: 29 },
+  时间: { 时: 0, 分: 5 },
+  地点: { 一级区域: '南川市', 二级区域: '西街', 三级地点: '店里' },
+  摘要: sceneDraft.初始情境,
+});
+assert.match(buildChatLoreSpecs(resolved)[0].content, /在场角色：黄浩/);
+assert.throws(() => parseScenes({ 候选: [sceneDraft] }, partial, 3));
+assert.throws(() => parseScenes({ 候选: [{ ...sceneDraft, 在场角色: ['陌生人'] }] }, partial, 1), /未登记/);
+partial.开局.不安排配角 = true;
+assert.throws(() => parseScenes({ 候选: [sceneDraft] }, partial, 1), /指定的在场人物/);
+partial.故事起始日期 = { 年: '1900', 月: '2', 日: '29' };
+assert.match(openingInputError(partial), /日期/);
+assert.throws(() => parseScenes({ 候选: [{ ...sceneDraft, 在场角色: [] }] }, partial, 1), /日期/);
+console.log('Opening scene selection, partial constraints, calendar and MVU: PASS');
 
 const specs = buildChatLoreSpecs(snapshot);
 assert.deepEqual(
@@ -255,6 +431,8 @@ async function testChatLoreTransactionRollback() {
   let currentChatWorldbook: string | null = null;
   let nextUid = 400;
 
+  let chatId = 'test-chat';
+  runtime.SillyTavern = { getCurrentChatId: () => chatId };
   runtime.getChatWorldbookName = () => currentChatWorldbook;
   runtime.getWorldbookNames = () => [...worldbooks.keys()];
   runtime.getOrCreateChatWorldbook = async () => {
@@ -278,6 +456,14 @@ async function testChatLoreTransactionRollback() {
   };
   runtime.deleteWorldbook = async (name: string) => worldbooks.delete(name);
 
+  const create = runtime.getOrCreateChatWorldbook;
+  runtime.getOrCreateChatWorldbook = async () => {
+    worldbooks.set('另一会话新建的世界书', []);
+    throw new Error('simulated create failure');
+  };
+  await assert.rejects(() => commitCurrentChatLore(snapshot), /simulated create failure/);
+  assert.equal(worldbooks.has('另一会话新建的世界书'), true);
+  runtime.getOrCreateChatWorldbook = create;
   const mutation = await commitCurrentChatLore(snapshot);
   const createdEntries = worldbooks.get(mutation.worldbookName) ?? [];
   assert.equal(mutation.originalWorldbookName, null);
@@ -293,6 +479,15 @@ async function testChatLoreTransactionRollback() {
     ['world', 'editor'],
   );
 
+  chatId = 'other-chat';
+  await assert.rejects(() => rollbackChatLoreMutation(mutation), /聊天已切换/);
+  chatId = 'test-chat';
+  assert.equal(currentChatWorldbook, mutation.worldbookName);
+  createdEntries.push({ uid: 999, name: '后来增加的条目' });
+  await assert.rejects(() => rollbackChatLoreMutation(mutation), /其他内容/);
+  assert.equal(worldbooks.has(mutation.worldbookName), true);
+  assert.equal(currentChatWorldbook, mutation.worldbookName);
+  createdEntries.pop();
   try {
     throw new Error('simulated message creation failure');
   } catch {
@@ -350,13 +545,12 @@ async function testChatLoreTransactionRollback() {
   assert.match(appSource, /getChatMessages\('0-\{\{lastMessageId\}\}'\)/);
   assert.match(appSource, /await SillyTavern\.saveChat\(\);/);
   assert.match(appSource, /新消息写后回读已确认/);
-  // New messages must render immediately; rollback must also remove the rendered floor.
+  // Render immediately. Missing readback is not grounds to delete a published opening.
   assert.match(
     appSource,
     /await createChatMessages\(\s*\[\{ role: 'assistant', message, data: parsed, extra: \{ human_revision_opening_id: openingId \} \}\],\s*\{ refresh: 'affected' \},?\s*\);/,
   );
-  assert.match(appSource, /await deleteChatMessages\(\[createdMessageId\], \{ refresh: 'affected' \}\);/);
-
+  assert.doesNotMatch(appSource, /await deleteChatMessages\(/);
   assert.doesNotMatch(appSource, /const afterMessageId = getLastMessageId\(\)/);
 }
 
@@ -368,31 +562,57 @@ async function testOpeningRenderedUpdate() {
     worldConfigSource.indexOf('function setTheme('),
   );
   const confirm = worldConfigSource.slice(
-    worldConfigSource.indexOf('async function confirmOpening()'),
+    worldConfigSource.indexOf('async function publishOpening('),
     worldConfigSource.indexOf('onMounted(() =>'),
   );
-  for (const scenario of ['unchanged', 'variables', 'text', 'save-update', 'missing-data', 'write-error'] as const) {
+  for (const scenario of [
+    'unchanged',
+    'variables',
+    'text',
+    'save-update',
+    'swipe-extra',
+    'host-extra',
+    'listener-error',
+    'missing-data',
+    'missing-marker',
+    'save-error',
+    'write-error',
+  ] as const) {
     const messages: any[] = [];
     let loreExists = false;
     let rollbackCount = 0;
     let saved = false;
+    let recover = false;
+    let sends = 0;
+    const raw: any[] = [];
     let status = '';
     const parsed = { stat_data: buildOpeningState(snapshot), initialized_lorebooks: {} };
     const context = vm.createContext({
-      console: { info() {}, error() {} },
+      console: { info() {}, error() {}, warn() {} },
       _: lodash,
       OPENING_READBACK_CHECKS: 1,
       HUMAN_REVISION_BUILD_MARKER: 'test',
       setTimeout: (callback: () => void) => callback(),
       openingPreview: { value: '测试开场正文' },
       openingPreviewStale: { value: false },
+      openingStarted: { value: false },
+      pendingOpening: { value: undefined },
+      openingChatId: { value: 'test-chat' },
       starting: { value: false },
       protagonistName: { value: '玩家' },
-      validateOpeningCoordinates: () => true,
-      buildOpeningSnapshot: () => snapshot,
+      sceneComplete,
+      resolvedOpeningSnapshot: () => resolved,
       normalizeOpeningMvuData,
       getCurrentMessageId: () => 0,
-      getChatMessages: () => messages,
+      // 酒馆助手在存在 swipe_info 时，把当前版本的整条信息当作 extra 返回。
+      getChatMessages: () =>
+        messages.map(message => {
+          if (scenario === 'swipe-extra') return { ...message, extra: { send_date: 'test', extra: message.extra } };
+          if (scenario === 'host-extra' || (scenario === 'missing-marker' && !recover))
+            return { ...message, extra: {} };
+          if (scenario === 'missing-data' && !recover) return { ...message, data: {} };
+          return message;
+        }),
       buildOpeningUpdateVariable,
       appendOpeningUpdateVariable,
       Mvu: { getMvuData: () => parsed, parseMessage: async () => parsed },
@@ -415,21 +635,19 @@ async function testOpeningRenderedUpdate() {
           message.data.initialized_lorebooks = { 新聊天世界书: ['已初始化'] };
         }
         if (scenario === 'text') message.message = '测试开场正文\n<UpdateVariable>更新后的补丁</UpdateVariable>';
-        if (scenario === 'missing-data') message.data = {};
+        sends++;
+        if (scenario === 'host-extra') raw[1] = { extra: message.extra, swipe_id: 0, swipe_info: [{}] };
         messages.push(message);
         // Another listener may append a message; latest ID alone is not identity.
         messages.push({ message_id: 2, role: 'assistant', message: '其他并发消息', data: parsed, extra: {} });
-      },
-      deleteChatMessages: async (ids: number[]) => {
-        for (const id of ids)
-          messages.splice(
-            messages.findIndex(message => message.message_id === id),
-            1,
-          );
+        if (scenario === 'listener-error') throw new Error('listener failed after insert');
       },
       SillyTavern: {
+        chat: raw,
         uuidv4: () => `opening-${scenario}`,
+        getCurrentChatId: () => 'test-chat',
         saveChat: async () => {
+          if (scenario === 'save-error' && !recover) throw new Error('simulated save failure');
           saved = true;
           if (scenario === 'save-update' && messages[0]?.message_id === 1) {
             messages[0].data.stat_data.当前场景.摘要 = '保存期间完成变量更新';
@@ -442,10 +660,21 @@ async function testOpeningRenderedUpdate() {
     }).outputText;
     vm.runInContext(source, context);
     await vm.runInContext('confirmOpening()', context);
-    const shouldSucceed = scenario !== 'missing-data' && scenario !== 'write-error';
+    const shouldSucceed = scenario !== 'write-error';
     assert.equal(loreExists, shouldSucceed, `${scenario}: worldbook retention`);
     assert.equal(rollbackCount, shouldSucceed ? 0 : 1, `${scenario}: rollback count`);
+    if (['missing-data', 'missing-marker', 'save-error'].includes(scenario)) {
+      assert.equal(context.openingStarted.value, false);
+      assert.ok(context.pendingOpening.value);
+      assert.match(status, /已保留世界书/);
+      recover = true;
+      await vm.runInContext('confirmOpening()', context);
+      assert.equal(sends, 1);
+      assert.equal(rollbackCount, 0);
+      assert.equal(messages.length, 2);
+    }
     assert.equal(context.starting.value, false);
+    assert.equal(context.openingStarted.value, shouldSucceed);
     if (shouldSucceed) {
       assert.equal(saved, true);
       assert.match(status, /开局已载入/);

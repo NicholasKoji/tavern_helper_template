@@ -1,12 +1,12 @@
 # yaml-language-server: $schema=https://testingcf.jsdelivr.net/gh/StageDog/tavern_sync/dist/schema/character.zh.json
 # 这个配置文件仅作为使用同步脚本的提示. 同步脚本并不是必须使用, 但可以让你的角色卡完全做到自动更新, 具体请参考: https://stagedog.github.io/青空莉/工具经验/实时编写角色卡、世界书或预设/
 头像: 头像
-版本: 0.5.0
+版本: 1.0.0
 作者: NicholasKoji
-备注:
-  '五层开场创作访谈 + 主角与重要角色 AI 辅助 + 单一开场签发；本轮更新：新增故事起始日期、主角与 NPC
-  字段映射、穿着与动态私密状态预览；方案库升级 v2
-  并迁移旧方案；第五层方案保存收归底部操作栏；补全结果仅预览后采用，当前人设名随酒馆实时更新。'
+备注: >-
+  用一句灵感构思世界，从酒馆人设生成主角，再让 AI 推荐有各自生活与关系的人物。
+  现实编辑器可以只由屏幕外的玩家操作，也可以交给主角。
+  直接开场、挑选开场或自定义第一幕均可使用当前酒馆预设，开局设定保存在本次聊天的世界书中。
 
 第一条消息:
   - 文件: 第一条消息/0
@@ -265,22 +265,10 @@
         ```
         <body>
         <script>
-        const get_human_revision_pages_url = () => {
-          try {
-            const value = globalThis.__HUMAN_REVISION_PAGES_BASE_URL__;
-            if (typeof value !== 'string' || !value.trim()) return '';
-            const url = new URL(value.trim());
-            return url.protocol === 'https:' ? url.href.replace(/\/+$/, '') : '';
-          } catch {
-            return '';
-          }
-        };
-        const human_revision_pages_url = get_human_revision_pages_url();
         const status_bar_revision = 'human-revision-status-v2';
         const status_bar_urls = [
-          ...(human_revision_pages_url ? [`${human_revision_pages_url}/human-revision/status/index.html`] : []),
-          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@codex/zaohua-nongren/dist/人间修订中/界面/状态栏/index.html',
-          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/codex/zaohua-nongren/dist/人间修订中/界面/状态栏/index.html',
+          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.0/dist/人间修订中/界面/状态栏/index.html',
+          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.0/dist/人间修订中/界面/状态栏/index.html',
         ];
         const mount_remote_html = html => {
           const parsed = new DOMParser().parseFromString(html, 'text/html');
@@ -333,22 +321,10 @@
         ```
         <body>
         <script>
-        const get_human_revision_pages_url = () => {
-          try {
-            const value = globalThis.__HUMAN_REVISION_PAGES_BASE_URL__;
-            if (typeof value !== 'string' || !value.trim()) return '';
-            const url = new URL(value.trim());
-            return url.protocol === 'https:' ? url.href.replace(/\/+$/, '') : '';
-          } catch {
-            return '';
-          }
-        };
-        const human_revision_pages_url = get_human_revision_pages_url();
         const world_config_revision = 'human-revision-opening-v3';
         const world_config_urls = [
-          ...(human_revision_pages_url ? [`${human_revision_pages_url}/human-revision/world-config/index.html`] : []),
-          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@codex/zaohua-nongren/dist/人间修订中/界面/世界配置/index.html',
-          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/codex/zaohua-nongren/dist/人间修订中/界面/世界配置/index.html',
+          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.0/dist/人间修订中/界面/世界配置/index.html',
+          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.0/dist/人间修订中/界面/世界配置/index.html',
         ];
         const mount_remote_html = html => {
           const parsed = new DOMParser().parseFromString(html, 'text/html');
@@ -419,23 +395,11 @@
         启用: true
         类型: 脚本
         内容: |-
-          const get_human_revision_pages_url = () => {
-            try {
-              const value = globalThis.__HUMAN_REVISION_PAGES_BASE_URL__;
-              if (typeof value !== 'string' || !value.trim()) return '';
-              const url = new URL(value.trim());
-              return url.protocol === 'https:' ? url.href.replace(/\/+$/, '') : '';
-            } catch {
-              return '';
-            }
-          };
-          const human_revision_pages_url = get_human_revision_pages_url();
           const variable_structure_urls = [
-            ...(human_revision_pages_url ? [`${human_revision_pages_url}/human-revision/schema/index.js`] : []),
-            'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/codex/zaohua-nongren/dist/人间修订中/脚本/变量结构/index.js',
-            'https://fastly.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@codex/zaohua-nongren/dist/人间修订中/脚本/变量结构/index.js',
-            'https://gcore.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@codex/zaohua-nongren/dist/人间修订中/脚本/变量结构/index.js',
-            'https://testingcf.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@codex/zaohua-nongren/dist/人间修订中/脚本/变量结构/index.js',
+            'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.0/dist/人间修订中/脚本/变量结构/index.js',
+            'https://fastly.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.0/dist/人间修订中/脚本/变量结构/index.js',
+            'https://gcore.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.0/dist/人间修订中/脚本/变量结构/index.js',
+            'https://testingcf.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.0/dist/人间修订中/脚本/变量结构/index.js',
           ];
           const load_variable_structure = async () => {
             for (const url of variable_structure_urls) {

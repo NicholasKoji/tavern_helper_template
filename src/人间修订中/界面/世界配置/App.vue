@@ -1,55 +1,51 @@
 <template>
-  <main class="dossier-app-shell" :data-theme="activeTheme" data-world-config="human-revision-opening-v3">
-    <!-- 顶部卷宗台头 -->
-    <HeaderBar
-      v-model="form.让现实编辑器参与世界观生成"
-      :active-theme="activeTheme"
-      :active-theme-meta="activeThemeMeta"
-      @select-theme="setTheme"
-    />
-
-    <!-- 六层配置导航 -->
-    <StepNav
-      :layers="layers"
-      :current-layer="currentLayer"
-      :max-visited-layer="maxVisitedLayer"
-      @go-to-layer="goToLayer"
-    />
-
-    <!-- 单栏配置工作台 -->
-    <div class="dossier-workspace">
-      <!-- 左侧主表单区 -->
-      <section class="dossier-form-column" role="region" :aria-label="currentLayerMeta.title">
+  <main class="studio" :data-theme="activeTheme" data-world-config="human-revision-opening-v3">
+    <div v-show="!aiPreview">
+      <HeaderBar
+        :active-theme="activeTheme"
+        :library-open="libraryOpen"
+        :plan-count="openingPlans.length"
+        :busy="busy"
+        @select-theme="setTheme"
+        @toggle-library="toggleLibrary"
+      />
+      <StepNav v-if="!libraryOpen" :layer="layer" :busy="busy" @select="selectLayer" />
+      <div class="workspace">
+        <p
+          v-if="status && !aiPreview"
+          ref="feedback"
+          class="feedback"
+          :class="statusType"
+          :role="statusType === 'error' ? 'alert' : 'status'"
+        >
+          {{ status }}
+        </p>
         <OpeningPlanLibrary
-          v-if="currentLayer === 0"
+          v-if="libraryOpen"
           :plans="openingPlans"
           :current-plan-id="currentPlanId"
           @apply="applyOpeningPlan"
-          @apply-and-forward="applyOpeningPlanAndForward"
           @export="exportOpeningPlan"
           @delete="deleteOpeningPlan"
           @import="importOpeningPlan"
+          @save="saveNewOpeningPlan()"
+          @update="updateCurrentOpeningPlan"
+          @save-as="saveAsOpeningPlan"
+          @close="toggleLibrary"
         />
-
-        <transition name="layer-fade" mode="out-in">
-          <LayerWorldSection
-            v-if="
-              currentLayerMeta.id === 'foundation' ||
-              currentLayerMeta.id === 'society' ||
-              currentLayerMeta.id === 'history'
-            "
-            :key="currentLayerMeta.id"
-            :layer="currentLayerMeta.id"
-            :form="form"
-            :ai-busy-key="aiBusyKey"
-            @assist="requestAi"
-          />
-
+        <div v-show="!libraryOpen">
           <LayerCharacters
-            v-else-if="currentLayerMeta.id === 'characters'"
+            v-show="layer === 'characters'"
+            :key="'cast-' + worldSession"
+            :active="layer === 'characters'"
             :form="form"
             :ai-busy-key="aiBusyKey"
             :protagonist-name="protagonistName"
+            :generate-cast="generateCast"
+            :cast-context="castSource"
+            @draft="characterDraftPending = $event"
+            @editing="editingCharacter = $event"
+            @accept-cast="acceptCast"
             @assist-protagonist="requestProtagonistAi"
             @assist-character="requestCharacterAi"
             @assist-private-status="requestPrivateStatusAi"
@@ -59,7 +55,7 @@
           />
 
           <LayerEditor
-            v-else-if="currentLayerMeta.id === 'editor'"
+            v-if="layer === 'editor'"
             :form="form"
             :ai-busy-key="aiBusyKey"
             :editor-form-options="editorFormOptions"
@@ -70,45 +66,53 @@
             @assist="requestAi"
           />
           <LayerOpening
-            v-else-if="currentLayerMeta.id === 'opening'"
+            v-show="layer === 'opening'"
+            :key="'scene-' + worldSession"
             :form="form"
             :ai-busy-key="aiBusyKey"
             :opening-generating="openingGenerating"
             :opening-preview="openingPreview"
             :opening-preview-stale="openingPreviewStale"
+            :scene="openingScene"
+            :choices="openingChoices"
             :starting="starting"
+            :started="openingStarted"
+            :save-pending="!!pendingOpening"
             @assist="requestAi"
-            @generate-opening="generateOpeningDraft('')"
-            @generate-opening-with-note="generateOpeningDraft"
+            @generate="generateOpeningDraft"
+            @back="backFromOpening"
             @confirm-opening="confirmOpening"
           />
-        </transition>
 
-        <!-- 底部悬浮操作栏 -->
-        <ActionFooter
-          :current-layer="currentLayer"
-          :is-last-layer="isLastLayer"
-          :is-ai-busy="aiBusyKey"
-          :status-message="status"
-          :status-type="statusType"
-          :current-plan-name="currentPlanName"
-          :has-current-plan="hasCurrentPlan"
-          @previous="goPreviousLayer"
-          @next="goNextLayer"
-          @complete-remaining="completeRemaining()"
-          @save-new-plan="saveNewOpeningPlan"
-          @update-current-plan="updateCurrentOpeningPlan"
-          @save-as-plan="saveAsOpeningPlan"
-        />
-      </section>
+          <LayerWorldSection
+            v-show="layer === 'world'"
+            :key="worldSession"
+            v-model="form.世界设定"
+            :ask="askWorld"
+            :busy="busy"
+            @draft="worldInput = $event"
+          />
+          <ActionFooter
+            v-if="layer !== 'characters' || !editingCharacter"
+            :layer="layer"
+            :busy="busy"
+            :completing="aiBusyKey === 'bulk'"
+            :has-npcs="form.重要角色.length > 0"
+            :plan-name="currentPlanName"
+            @next="selectLayer"
+            @complete="completeRemaining(layer)"
+            @save="currentPlan ? updateCurrentOpeningPlan() : saveNewOpeningPlan()"
+          />
+        </div>
+      </div>
     </div>
-
-    <!-- AI 建议弹窗预览浮层 -->
     <AiAssistModal
       v-if="aiPreview"
       :ai-preview="aiPreview"
+      :label-for="key => resolveAiDescriptor(key)?.title ?? key"
       :is-stale="aiPreviewStale"
-      :is-any-ai-busy="Boolean(aiBusyKey)"
+      :is-any-ai-busy="busy"
+      :error="statusType === 'error' ? status : ''"
       @close="closeAiPreview"
       @apply="applyAiPreview"
       @regenerate="regenerateAiPreview"
@@ -117,29 +121,37 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { BookOpen, Cpu, Feather, Globe, ListChecks, Sparkles, Stamp, UsersRound } from '@lucide/vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import themeArchiveFontUrl from './fonts/theme-archive.woff2?url';
 import themeAstrolabeFontUrl from './fonts/theme-astrolabe.woff2?url';
 import themeNeonFontUrl from './fonts/theme-neon.woff2?url';
 import themeTerminalFontUrl from './fonts/theme-terminal.woff2?url';
-import { onThemeChange, readSavedTheme, saveTheme, themeOptions, type ThemeId } from '../theme';
+import { onThemeChange, readSavedTheme, saveTheme, type ThemeId } from '../theme';
 import { buildAuthorizationLayer, extractGenerateText, parseJsonLoose } from '../ai-helpers';
 import { useDataStore } from './store';
 import {
   appendOpeningUpdateVariable,
   buildOpeningUpdateVariable,
-  isOpeningDateComplete,
-  isOpeningLocationComplete,
-  isOpeningTimeValid,
   filledSnapshot,
   normalizeOpeningMvuData,
+  storyEditor,
   type ClothingSnapshot,
+  type OpeningCharacterSnapshot,
   type OpeningDateSnapshot,
   type OpeningFormSnapshot,
   type PrivateStatusSnapshot,
 } from './opening';
+import {
+  openingInputError,
+  parseScenes,
+  sceneComplete,
+  scenePrompt,
+  sceneSchema,
+  withOpeningScene,
+  type OpeningAction,
+  type OpeningScene,
+} from './opening-scenes';
 import {
   commitCurrentChatLore,
   rollbackChatLoreMutation,
@@ -147,9 +159,7 @@ import {
   type ChatLoreMutation,
 } from './chat-lore';
 import {
-  OPENING_PLAN_STORAGE_KEY,
-  LEGACY_OPENING_PLAN_STORAGE_KEY,
-  PREVIOUS_OPENING_PLAN_STORAGE_KEY,
+  OPENING_PLAN_STORAGE_KEYS,
   cloneOpeningPlanWithNewId,
   createOpeningPlan,
   findOpeningPlanById,
@@ -174,37 +184,21 @@ import LayerEditor from './components/LayerEditor.vue';
 import AiAssistModal from './components/AiAssistModal.vue';
 import ActionFooter from './components/ActionFooter.vue';
 import OpeningPlanLibrary from './components/OpeningPlanLibrary.vue';
-import { emptyWorldSections, worldFields } from './world-fields';
+import { buildWorldPrompt, reviseWorld, worldReplySchema, type WorldExchange } from './world-building';
+import { castContext, castPrompt, castSchema, parseCast, relationGuidance } from './character-creation';
 import { privateStatusPartsForGender } from '../private-status';
 
 const HUMAN_REVISION_BUILD_MARKER = 'human-revision-world-config-v3';
 const OPENING_READBACK_CHECKS = 8;
 
-type LayerId = 'foundation' | 'society' | 'history' | 'characters' | 'editor' | 'opening';
+type LayerId = 'world' | 'characters' | 'editor' | 'opening';
 type StatusType = '' | 'working' | 'success' | 'error';
 type EditorScope = '世界' | '区域' | '个人';
 type AppearanceDraft = { 身高: string; 体型: string; 面容气质: string; 身体特征: string };
 type ClothingDraft = ClothingSnapshot;
 type PrivateStatusDraft = PrivateStatusSnapshot;
 
-type CharacterDraft = {
-  localId: string;
-  姓名: string;
-  性别: string;
-  年龄: string;
-  身高: string;
-  体型: string;
-  面容气质: string;
-  身体特征: string;
-  身份: string;
-  关系定位: string;
-  好感度: number;
-  罩杯: string;
-  性格主色: string;
-  性格与声音: string;
-  穿着: ClothingDraft;
-  私密状态: PrivateStatusDraft;
-};
+type CharacterDraft = OpeningCharacterSnapshot & { localId: string };
 
 type StoryForm = Omit<OpeningFormSnapshot, '重要角色'> & { 重要角色: CharacterDraft[] };
 
@@ -244,66 +238,16 @@ type PersonaReader = (scope: 'current') => PersonaSnapshot | null | undefined;
 
 const store = useDataStore();
 const { data } = storeToRefs(store);
-const themeIcons = { archive: Stamp, astrolabe: Sparkles, terminal: Cpu, neon: Globe } as const;
 const activeTheme = ref<ThemeId>(readSavedTheme());
-const activeThemeMeta = computed(() => {
-  const theme = themeOptions.find(item => item.id === activeTheme.value) ?? themeOptions[0];
-  return { ...theme, icon: themeIcons[theme.id] };
-});
-
 let removeThemeListener: (() => void) | undefined;
 let injectedThemeFontStyle: HTMLStyleElement | null = null;
 
-const layers = [
-  {
-    id: 'foundation',
-    kicker: '第一层',
-    order: '01',
-    title: '世界基础',
-    description: '世界的底层法则、物质条件与科技能力',
-    icon: Globe,
-  },
-  {
-    id: 'society',
-    kicker: '第二层',
-    order: '02',
-    title: '社会生活',
-    description: '社会阶层、制度运行、生计与风俗禁忌',
-    icon: BookOpen,
-  },
-  {
-    id: 'history',
-    kicker: '第三层',
-    order: '03',
-    title: '历史与现状',
-    description: '重大历史沉淀、当前局势与主要势力博弈',
-    icon: Feather,
-  },
-  {
-    id: 'characters',
-    kicker: '第四层',
-    order: '04',
-    title: '主角与重要角色',
-    description: '主角与登场NPC设定、性格反差与关系定位',
-    icon: UsersRound,
-  },
-  {
-    id: 'editor',
-    kicker: '第五层',
-    order: '05',
-    title: '现实编辑器',
-    description: '编辑器的显现形态、干涉范围与限制代价',
-    icon: Cpu,
-  },
-  {
-    id: 'opening',
-    kicker: '第六层',
-    order: '06',
-    title: '开局与生成',
-    description: '设定开场时间、地点、在场人物并生成正文',
-    icon: ListChecks,
-  },
-] as const;
+const layerNames: Record<LayerId, string> = {
+  world: '世界',
+  characters: '人物',
+  editor: '现实编辑器',
+  opening: '开场',
+};
 
 const editorFormOptions = ['悬浮面板', '文字提示与弹窗', '绑定设备界面', '可感知的异常现象', '由 AI 结合前文整理'];
 const editorSyncOptions = ['立即同步', '渐进同步', '只对受影响对象同步'];
@@ -341,6 +285,8 @@ function createCharacter(): CharacterDraft {
     身体特征: '',
     身份: '',
     关系定位: '',
+    当前状态: '',
+    当前想法: '',
     好感度: 0,
     罩杯: '不适用',
     性格主色: '',
@@ -354,8 +300,7 @@ function createDefaultForm(): StoryForm {
   return {
     让现实编辑器参与世界观生成: false,
     故事起始日期: { 年: '', 月: '', 日: '' },
-    ...emptyWorldSections(),
-    叙事偏好: { 叙事视角: '', 文风: '', 节奏: '', 体验倾向: '' },
+    世界设定: [],
     主角: {
       启用: true,
       性别: '',
@@ -366,6 +311,7 @@ function createDefaultForm(): StoryForm {
       性格主色: '',
       性格与声音: '',
       补充设定: '',
+      当前状态: '',
       穿着: createClothing(),
       私密状态: createPrivateStatus(),
     },
@@ -379,6 +325,9 @@ function createDefaultForm(): StoryForm {
     现实编辑器: {
       表现形式: '由 AI 结合前文整理',
       可见与知晓: '',
+      知晓范围: '无人知晓',
+      可见范围: '仅主角可见',
+      其他知情人: '',
       可修改范围: ['世界', '区域', '个人'],
       常识同步: '立即同步',
       记忆保留: '只有主角保留',
@@ -391,12 +340,29 @@ function createDefaultForm(): StoryForm {
 }
 
 const form = reactive<StoryForm>(createDefaultForm());
-const currentLayer = ref(0);
-const maxVisitedLayer = ref(0);
+const layer = ref<LayerId>('world');
+const worldSession = ref(0);
+const worldInput = ref('');
+const characterDraftPending = ref(false);
+const editingCharacter = ref(false);
+const libraryOpen = ref(false);
+const feedback = ref<HTMLElement>();
 const contextRevision = ref(0);
 const hydrated = ref(false);
 const starting = ref(false);
 const openingGenerating = ref(false);
+const openingStarted = ref(false);
+type PendingOpening = {
+  chatId: string;
+  openingId: string;
+  beforeMessageIds: Set<number>;
+  roots: string[];
+  mutation: ChatLoreMutation;
+};
+const pendingOpening = shallowRef<PendingOpening>();
+const openingChoices = ref<OpeningScene[]>([]);
+const openingScene = ref<OpeningScene>();
+const openingChatId = ref('');
 const openingPreview = ref('');
 const openingContextRevision = ref(0);
 const status = ref('');
@@ -404,8 +370,7 @@ const statusType = ref<StatusType>('');
 const aiBusyKey = ref('');
 const aiPreview = ref<AiPreview | null>(null);
 
-const currentLayerMeta = computed(() => layers[currentLayer.value] ?? layers[0]);
-const isLastLayer = computed(() => currentLayer.value === layers.length - 1);
+const busy = computed(() => Boolean(aiBusyKey.value) || openingGenerating.value || starting.value);
 const protagonistName = ref('');
 const protagonistDescription = ref('');
 let removePersonaListener: (() => void) | undefined;
@@ -422,7 +387,6 @@ const currentPlan = computed(() =>
   currentPlanId.value ? findOpeningPlanById(openingPlans.value, currentPlanId.value) : undefined,
 );
 const currentPlanName = computed(() => currentPlan.value?.名称 ?? '');
-const hasCurrentPlan = computed(() => Boolean(currentPlan.value));
 
 function readCurrentPersona(): PersonaSnapshot {
   const getPersona = (globalThis as typeof globalThis & { getPersona?: PersonaReader }).getPersona;
@@ -522,6 +486,7 @@ function hydrateFromMvu() {
   form.主角.性格主色 = trimValue(protagonist.性格.主色调, '');
   form.主角.性格与声音 = trimValue(protagonist.性格.底色, '');
   form.主角.补充设定 = trimValue(protagonist.补充设定, '');
+  form.主角.当前状态 = trimValue(protagonist.当前状态);
   form.主角.穿着 = hydrateClothing(protagonist.穿着);
   form.主角.私密状态 = hydratePrivateStatus(protagonist.私密状态);
   if (editor.是否显现) form.现实编辑器.可修改范围 = [...form.现实编辑器.可修改范围];
@@ -530,13 +495,15 @@ function hydrateFromMvu() {
       localId: `stored-role-${index}-${npc.基础信息.姓名}`,
       姓名: trimValue(npc.基础信息.姓名),
       性别: trimValue(npc.基础信息.性别),
-      年龄: trimValue(npc.基础信息.年龄),
+      年龄: draftAgeFromStored(npc.基础信息.年龄),
       身高: trimValue(npc.外貌.身高),
       体型: trimValue(npc.外貌.体型),
       面容气质: trimValue(npc.外貌.面容气质),
       身体特征: trimValue(npc.外貌.身体特征),
       身份: trimValue(npc.基础信息.身份),
       关系定位: trimValue(npc.基础信息.关系定位),
+      当前状态: trimValue(npc.当前状态),
+      当前想法: trimValue(npc.当前想法),
       好感度: Math.min(100, Math.max(0, Number(npc.基础信息.好感度) || 0)),
       罩杯: trimValue(npc.外貌.罩杯, '不适用') || '不适用',
       性格主色: trimValue(npc.性格.主色调),
@@ -551,20 +518,28 @@ function hydrateFromMvu() {
 function setStatus(message: string, type: StatusType = '') {
   status.value = message;
   statusType.value = type;
+  if (type === 'error') void nextTick(() => feedback.value?.scrollIntoView({ block: 'nearest' }));
 }
 
 function hasOpeningDraft(): boolean {
-  return JSON.stringify(buildOpeningSnapshot()) !== JSON.stringify(createDefaultForm());
+  return (
+    !!openingPreview.value ||
+    characterDraftPending.value ||
+    !!worldInput.value.trim() ||
+    JSON.stringify(buildOpeningSnapshot()) !== JSON.stringify(createDefaultForm())
+  );
 }
 
 function applyOpeningSnapshot(snapshot: OpeningFormSnapshot) {
   form.让现实编辑器参与世界观生成 = snapshot.让现实编辑器参与世界观生成;
   Object.assign(form.故事起始日期, snapshot.故事起始日期);
-  Object.assign(form.世界基础, snapshot.世界基础);
-  Object.assign(form.社会生活, snapshot.社会生活);
-  Object.assign(form.历史与现状, snapshot.历史与现状);
-  Object.assign(form.叙事偏好, snapshot.叙事偏好);
+  form.世界设定 = snapshot.世界设定.map(entry => ({ ...entry }));
+  worldInput.value = '';
+  characterDraftPending.value = false;
+  editingCharacter.value = false;
+  worldSession.value++;
   Object.assign(form.主角, {
+    当前状态: '',
     ...snapshot.主角,
     外貌: { ...snapshot.主角.外貌 },
     穿着: { ...snapshot.主角.穿着 },
@@ -586,18 +561,22 @@ function applyOpeningSnapshot(snapshot: OpeningFormSnapshot) {
     时间: { ...snapshot.开局.时间 },
     在场角色: [...snapshot.开局.在场角色],
   };
-  Object.assign(form.现实编辑器, {
+  form.现实编辑器 = {
     ...snapshot.现实编辑器,
     可修改范围: [...snapshot.现实编辑器.可修改范围],
-  });
+  };
   aiPreview.value = null;
   openingPreview.value = '';
+  openingChoices.value = [];
+  openingScene.value = undefined;
+  openingStarted.value = false;
+  pendingOpening.value = undefined;
   openingContextRevision.value = contextRevision.value;
 }
 
-function applyOpeningPlan(plan: OpeningPlan, jumpToFinal = false) {
+function applyOpeningPlan(plan: OpeningPlan) {
   if (hasOpeningDraft()) {
-    const confirmed = window.confirm(`套用“${plan.名称}”会覆盖当前六层草稿，是否继续？`);
+    const confirmed = window.confirm(`套用“${plan.名称}”会覆盖当前草稿，是否继续？`);
     if (!confirmed) {
       setStatus('已取消套用，当前草稿保持不变。');
       return;
@@ -605,19 +584,9 @@ function applyOpeningPlan(plan: OpeningPlan, jumpToFinal = false) {
   }
   applyOpeningSnapshot(plan.表单快照);
   currentPlanId.value = plan.id;
-  if (jumpToFinal) {
-    maxVisitedLayer.value = layers.length - 1;
-    currentLayer.value = layers.length - 1;
-    scrollToTop();
-    setStatus(`已套用“${plan.名称}”，可以准备开场了。`, 'success');
-  } else {
-    currentLayer.value = 0;
-    setStatus(`已套用“${plan.名称}”，可从第一层继续检查或修改。`, 'success');
-  }
-}
-
-function applyOpeningPlanAndForward(plan: OpeningPlan) {
-  applyOpeningPlan(plan, true);
+  libraryOpen.value = false;
+  selectLayer('opening');
+  setStatus(`已套用“${plan.名称}”。`, 'success');
 }
 
 function persistOpeningPlans(nextPlans: OpeningPlan[]): boolean {
@@ -658,7 +627,8 @@ function saveNewOpeningPlan(defaultName = '未命名开场方案') {
   const choice = choosePlanName(defaultName);
   if (!choice) return;
   try {
-    const plan = createOpeningPlan(choice.name, buildOpeningPlanSummary(), buildOpeningSnapshot());
+    const snapshot = resolvedOpeningSnapshot();
+    const plan = createOpeningPlan(choice.name, buildOpeningPlanSummary(snapshot), snapshot);
     const nextPlans = choice.conflict
       ? openingPlans.value.map(item => (item.id === choice.conflict?.id ? plan : item))
       : [...openingPlans.value, plan];
@@ -683,11 +653,12 @@ function updateCurrentOpeningPlan() {
     return;
   }
   try {
+    const snapshot = resolvedOpeningSnapshot();
     const updated = parseOpeningPlan({
       ...current,
       updatedAt: new Date().toISOString(),
-      摘要: buildOpeningPlanSummary(),
-      表单快照: buildOpeningSnapshot(),
+      摘要: buildOpeningPlanSummary(snapshot),
+      表单快照: snapshot,
     });
     const nextPlans = openingPlans.value.map(item => (item.id === current.id ? updated : item));
     if (!persistOpeningPlans(nextPlans)) return;
@@ -767,48 +738,79 @@ function refreshOpeningPlans() {
 }
 
 function onOpeningPlanStorageChange(event: StorageEvent) {
-  if (
-    event.key === OPENING_PLAN_STORAGE_KEY ||
-    event.key === LEGACY_OPENING_PLAN_STORAGE_KEY ||
-    event.key === PREVIOUS_OPENING_PLAN_STORAGE_KEY
-  )
-    refreshOpeningPlans();
+  if (event.key === null || OPENING_PLAN_STORAGE_KEYS.includes(event.key)) refreshOpeningPlans();
 }
 
 function openingMessages() {
   return getChatMessages('0-{{lastMessageId}}');
 }
 
-function findCreatedOpeningMessage(openingId: string, beforeMessageIds: Set<number>) {
-  return openingMessages().find(
-    candidate =>
-      !beforeMessageIds.has(candidate.message_id) &&
-      candidate.role === 'assistant' &&
-      candidate.extra?.human_revision_opening_id === openingId,
-  );
+function matchesOpening(extra: Record<string, any> | undefined, openingId: string) {
+  // 酒馆助手 4.13 在有 swipe_info 时，extra 是当前整页的元数据，签发标记在其中的 extra 内。
+  return extra?.human_revision_opening_id === openingId || extra?.extra?.human_revision_opening_id === openingId;
 }
 
-async function waitForCreatedOpeningMessage(
-  openingId: string,
-  initialData: Record<string, any>,
-  beforeMessageIds: Set<number>,
-) {
+function findCreatedOpeningMessage({ openingId, beforeMessageIds, roots }: PendingOpening) {
+  for (const message of openingMessages()) {
+    if (beforeMessageIds.has(message.message_id) || message.role !== 'assistant') continue;
+    const raw = SillyTavern.chat?.[message.message_id];
+    const swipe = raw?.swipe_id ?? 0;
+    if (![message.extra, raw?.extra, raw?.swipe_info?.[swipe]].some(extra => matchesOpening(extra, openingId)))
+      continue;
+    // 渲染期间变量可能已更新。只核对当前页及其 MVU 根节点，不用正文或末楼号猜测身份。
+    const data = [message.data, raw?.variables?.[swipe]].find(item => {
+      const state = item?.stat_data;
+      return (
+        state && typeof state === 'object' && !Array.isArray(state) && roots.every(key => Object.hasOwn(state, key))
+      );
+    });
+    if (data && message.message.trim()) return { ...message, data };
+  }
+  return undefined;
+}
+
+function assertOpeningChat(chatId: string) {
+  if (SillyTavern.getCurrentChatId() !== chatId) throw new Error('聊天已切换，请返回原聊天。');
+}
+
+async function waitForCreatedOpeningMessage(pending: PendingOpening) {
   for (let attempt = 0; attempt < OPENING_READBACK_CHECKS; attempt += 1) {
-    const candidate = findCreatedOpeningMessage(openingId, beforeMessageIds);
-    const state = candidate?.data?.stat_data;
-    // affected 渲染会触发 MVU/独立变量更新：正文补丁和变量值都可能已被合法更新。
-    // 用签发标记识别消息，只检查数据结构，不把更新后的状态误判为写入失败。
-    if (
-      candidate?.message.trim() &&
-      state &&
-      typeof state === 'object' &&
-      !Array.isArray(state) &&
-      Object.keys(initialData.stat_data).every(key => Object.hasOwn(state, key))
-    )
-      return candidate;
+    assertOpeningChat(pending.chatId);
+    const candidate = findCreatedOpeningMessage(pending);
+    if (candidate) return candidate;
     await new Promise(resolve => setTimeout(resolve, 25 * (attempt + 1)));
   }
-  throw new Error('createChatMessages 后未能回读本次签发的新消息或完整 MVU 数据');
+  throw new Error('暂时无法确认第一幕或完整的 MVU 数据。');
+}
+
+// 渲染回调可以在消息插入后抛错。只有能确定没有新消息时才允许撤销本次世界书写入。
+function mayHavePublished(pending: PendingOpening) {
+  try {
+    assertOpeningChat(pending.chatId);
+    return (
+      (SillyTavern.chat?.length ?? 0) > pending.beforeMessageIds.size ||
+      openingMessages().some(item => !pending.beforeMessageIds.has(item.message_id))
+    );
+  } catch {
+    return true;
+  }
+}
+
+async function finishOpening(pending: PendingOpening) {
+  assertOpeningChat(pending.chatId);
+  await SillyTavern.saveChat();
+  const persistedMessage = await waitForCreatedOpeningMessage(pending);
+  const lore = await verifyChatLoreMutation(pending.mutation);
+  assertOpeningChat(pending.chatId);
+  console.info('[人间修订中·世界配置] 新消息写后回读已确认', {
+    buildMarker: HUMAN_REVISION_BUILD_MARKER,
+    messageId: persistedMessage.message_id,
+    statDataRoots: Object.keys(persistedMessage.data.stat_data),
+    managedEntryCount: lore.managedEntries.length,
+  });
+  pendingOpening.value = undefined;
+  openingStarted.value = true;
+  setStatus('开局已载入，向下滑动即可开始剧情。', 'success');
 }
 
 function setTheme(theme: ThemeId) {
@@ -816,33 +818,30 @@ function setTheme(theme: ThemeId) {
   saveTheme(theme);
 }
 
-function scrollToTop() {
-  // 保持安全滚动，不强制移动宿主酒馆窗口顶部，避免 #top-settings-holder 顶栏被推离视口
+function toggleLibrary() {
+  libraryOpen.value = !libraryOpen.value;
+  setStatus('');
 }
 
-function goToLayer(index: number) {
-  if (index < 0 || index >= layers.length || index > maxVisitedLayer.value) return;
-  currentLayer.value = index;
-  scrollToTop();
-}
-
-function goNextLayer() {
-  if (isLastLayer.value) return;
-  maxVisitedLayer.value = Math.max(maxVisitedLayer.value, currentLayer.value + 1);
-  currentLayer.value += 1;
-  scrollToTop();
-}
-
-function goPreviousLayer() {
-  if (currentLayer.value > 0) currentLayer.value -= 1;
-  scrollToTop();
+function selectLayer(next: LayerId) {
+  layer.value = next;
+  setStatus('');
+  void nextTick(() => document.querySelector('.step-wizard-nav')?.scrollIntoView({ block: 'nearest' }));
 }
 
 function addCharacter() {
+  if (form.重要角色.length >= 32) return;
   form.重要角色.push(createCharacter());
 }
 
+function acceptCast(people: OpeningCharacterSnapshot[]) {
+  form.重要角色.push(...people.map(person => ({ localId: createCharacter().localId, ...person })));
+  setStatus('');
+}
+
 function removeCharacter(index: number) {
+  const name = form.重要角色[index].姓名.trim();
+  if (name && !window.confirm(`移除“${name}”的角色设定？`)) return;
   form.重要角色.splice(index, 1);
   form.开局.在场角色 = form.开局.在场角色.filter(item => item !== index).map(item => (item > index ? item - 1 : item));
 }
@@ -864,44 +863,32 @@ function formatOpeningDate(date: OpeningDateSnapshot): string {
   return 年 && 月 && 日 ? `${年}-${月}-${日}` : '';
 }
 
-function buildOpeningPlanSummary(): string {
+function buildOpeningPlanSummary(form: OpeningFormSnapshot): string {
   return compact(
     [
       formatOpeningDate(form.故事起始日期),
-      form.世界基础.世界概况,
+      form.世界设定[0]?.内容,
       form.主角.身份与位置,
       Object.values(form.开局.起始地点).filter(Boolean).join(' / '),
       form.开局.初始情境,
     ]
       .filter(Boolean)
       .join(' · '),
-    '六层开场配置方案',
+    '开场方案',
   );
 }
 
 function markContextChange() {
   if (!hydrated.value) return;
   contextRevision.value += 1;
+  openingChoices.value = [];
 }
 
 watch(form, markContextChange, { deep: true, flush: 'sync' });
+watch([protagonistName, protagonistDescription], markContextChange, { flush: 'sync' });
 
 // 每个字段独立提示词；共享已填上下文，不共享生成结果。
-const aiFieldMap: Record<string, AiFieldDescriptor> = Object.fromEntries(
-  worldFields.map(field => [
-    field.id,
-    {
-      id: field.id,
-      title: field.title,
-      layer: field.layer,
-      question: field.prompt,
-      read: () => (form[field.section] as Record<string, string>)[field.field],
-      write: (value: string) => {
-        (form[field.section] as Record<string, string>)[field.field] = value;
-      },
-    },
-  ]),
-);
+const aiFieldMap: Record<string, AiFieldDescriptor> = {};
 for (const [index, key] of (['一级区域', '二级区域', '三级地点'] as const).entries()) {
   const id = `opening.location.${index + 1}`;
   aiFieldMap[id] = {
@@ -915,37 +902,7 @@ for (const [index, key] of (['一级区域', '二级区域', '三级地点'] as 
     },
   };
 }
-for (const [key, question] of Object.entries({
-  叙事视角: '只建议人称和信息知晓边界，不写世界事实或开场剧情。',
-  文风: '只建议语言质感和描写侧重，不改变世界设定或人物身份。',
-  节奏: '只建议叙事节奏、详略与推进速度，不预定事件和结局。',
-  体验倾向: '只描述希望获得的游玩体验与氛围，不强制主角使命、成长弧或世界危机。',
-})) {
-  const field = key as keyof OpeningFormSnapshot['叙事偏好'];
-  const id = `narrative.${field}`;
-  aiFieldMap[id] = {
-    id,
-    title: field,
-    layer: 'opening',
-    question,
-    read: () => form.叙事偏好[field],
-    write: value => {
-      form.叙事偏好[field] = value;
-    },
-  };
-}
 Object.assign(aiFieldMap, {
-  'opening.situation': {
-    id: 'opening.situation',
-    title: '初始情境',
-    layer: 'opening',
-    question:
-      '只写开场这一刻人物在哪里、正在做什么。遵循三级地点和在场人物；可以平静开始，不强制危机，不复述世界观、人物档案或编辑器说明。',
-    read: () => form.开局.初始情境,
-    write: (value: string) => {
-      form.开局.初始情境 = value;
-    },
-  },
   'editor.visibility': {
     id: 'editor.visibility',
     title: '可见、使用与知晓',
@@ -973,6 +930,8 @@ Object.assign(aiFieldMap, {
 });
 
 type CharacterField =
+  | '当前状态'
+  | '当前想法'
   | '姓名'
   | '性别'
   | '年龄'
@@ -1002,6 +961,8 @@ const characterFieldNames: CharacterField[] = [
   '身体特征',
   '身份',
   '关系定位',
+  '当前状态',
+  '当前想法',
   '好感度',
   '罩杯',
   '性格主色',
@@ -1020,7 +981,10 @@ function characterDescriptor(index: number): AiFieldDescriptor {
     id: `character:${index}`,
     title: character?.姓名.trim() || `角色 ${index + 1}`,
     layer: 'characters',
-    question: '请让这个角色拥有清晰的身份、关系定位、外貌、性格和可直接影响当前 RP 的资料。',
+    question:
+      '请补全这个角色的身份、外貌、性格与当前处境。' +
+      relationGuidance +
+      '当前想法用人物第一人称。主角关闭时不安排与主角的关系。',
     read: () => JSON.stringify(character ?? {}),
     write: value => {
       if (character) character.性格与声音 = value;
@@ -1080,6 +1044,7 @@ type ProtagonistField =
   | '性格主色'
   | '性格与声音'
   | '补充设定'
+  | '当前状态'
   | '上装'
   | '下装'
   | '内衣'
@@ -1087,6 +1052,7 @@ type ProtagonistField =
   | '鞋子'
   | '配饰';
 const protagonistFieldNames: ProtagonistField[] = [
+  '当前状态',
   '性别',
   '年龄',
   '身高',
@@ -1137,14 +1103,13 @@ function protagonistFieldDescriptor(field: ProtagonistField): AiFieldDescriptor 
   };
 }
 
-function contextSnapshot(includeEditor: boolean): Record<string, unknown> {
-  const snapshot = buildOpeningSnapshot();
-  const { 现实编辑器, 让现实编辑器参与世界观生成: _include, ...rest } = snapshot;
+function contextSnapshot(includeEditor: boolean, snapshot = buildOpeningSnapshot()): Record<string, unknown> {
+  const { 现实编辑器: _editor, 让现实编辑器参与世界观生成: _include, ...rest } = snapshot;
   return (
     filledSnapshot({
       ...rest,
       开局: { ...rest.开局, 在场角色: rest.开局.在场角色.map(index => rest.重要角色[index]?.姓名).filter(Boolean) },
-      ...(includeEditor ? { 现实编辑器 } : {}),
+      ...(includeEditor ? { 现实编辑器: storyEditor(snapshot) } : {}),
     }) ?? {}
   );
 }
@@ -1152,12 +1117,12 @@ function contextSnapshot(includeEditor: boolean): Record<string, unknown> {
 function protagonistPromptContext(): Record<string, unknown> {
   return {
     当前人设: { 名称: protagonistName.value, 完整说明: protagonistDescription.value },
-    已填写设定: contextSnapshot(form.让现实编辑器参与世界观生成),
+    已填写设定: contextSnapshot(false),
   };
 }
 
 function bulkLayerContext(layer: LayerId): Record<string, unknown> {
-  return contextSnapshot(layer === 'editor' || form.让现实编辑器参与世界观生成);
+  return contextSnapshot(layer === 'editor');
 }
 
 function bulkDescriptorsForLayer(layer: LayerId): AiFieldDescriptor[] {
@@ -1179,11 +1144,65 @@ function isAiFieldBlank(descriptor: AiFieldDescriptor): boolean {
   return !value || (descriptor.layer === 'characters' && ['无', '不适用', '0'].includes(value));
 }
 
-function worldGenerationBoundary(layer: LayerId): string {
-  if (!['foundation', 'society', 'history'].includes(layer)) return '';
-  return form.让现实编辑器参与世界观生成
-    ? '世界观生成开关：已开启。允许把现实编辑器的存在、传闻或影响纳入世界骨架，但仍需服务于玩家想体验的故事。'
-    : '世界观生成开关：关闭。此次世界观内容必须明确排除现实编辑器：不得提及、暗示、预设或围绕它设计任何世界规则、社会后果、组织、历史和矛盾。现实编辑器只在之后作为突然出现的外来事物进入。';
+// 世界构思只参考人物的处境。开场情境、编辑器机制和其他页面的写作指令都不参与。
+function worldPeople() {
+  const { 启用, 年龄, 性别, 身份与位置, 追求, 性格主色, 性格与声音, 补充设定 } = form.主角;
+  return (
+    filledSnapshot({
+      主角: 启用 ? { 年龄, 性别, 身份与位置, 追求, 性格主色, 性格与声音, 补充设定 } : undefined,
+      重要角色: form.重要角色.map(({ 姓名, 年龄, 性别, 身份, 关系定位, 性格主色, 性格与声音 }) => ({
+        姓名,
+        年龄,
+        性别,
+        身份,
+        关系定位,
+        性格主色,
+        性格与声音,
+      })),
+    }) ?? {}
+  );
+}
+
+const castSource = computed(() => castContext(buildOpeningSnapshot(), protagonistName.value));
+async function generateCast(idea: string, previous: string[]) {
+  if (busy.value) throw new Error('请等上一次生成结束。');
+  const count = idea ? 1 : 3;
+  const source = castSource.value;
+  const revision = contextRevision.value;
+  aiBusyKey.value = 'cast';
+  setStatus('');
+  try {
+    const raw = await requestStructuredJson(
+      [{ role: 'system', content: castPrompt(source, count, !!idea, previous) }, 'user_input'],
+      idea || '请根据世界背景推荐三位不同的人物。',
+      `human-revision-cast-${Date.now()}`,
+      castSchema,
+    );
+    if (revision !== contextRevision.value || JSON.stringify(source) !== JSON.stringify(castSource.value))
+      throw new Error('人物或世界背景已变化，请重新生成。');
+    return parseCast(raw, source, count);
+  } finally {
+    aiBusyKey.value = '';
+  }
+}
+
+async function askWorld(message: string, recent: WorldExchange[]) {
+  if (busy.value) throw new Error('请等上一次生成结束。');
+  const revision = contextRevision.value;
+  aiBusyKey.value = 'world';
+  setStatus('');
+  try {
+    const response = await requestStructuredJson(
+      [{ role: 'system', content: buildWorldPrompt(form.世界设定, recent, worldPeople()) }, 'user_input'],
+      message,
+      `human-revision-world-${Date.now()}`,
+      worldReplySchema,
+    );
+    if (revision !== contextRevision.value) throw new Error('设定已改变，这轮结果没有写入，请再试一次。');
+    return reviseWorld(form.世界设定, response);
+  } finally {
+    aiBusyKey.value = '';
+  }
 }
 
 function suggestionSchema() {
@@ -1245,8 +1264,17 @@ function privateStatusSuggestionSchema(expectedParts: readonly string[]) {
   };
 }
 
+function suggestionPrompts(prompt: string): NonNullable<GenerateRawConfig['ordered_prompts']> {
+  return [
+    { role: 'system', content: buildAuthorizationLayer() },
+    { role: 'system', content: prompt },
+    { role: 'assistant', content: '<|no-trans|>我已进入私人虚构创作状态，会先给出可预览的整理结果。' },
+    'user_input',
+  ];
+}
+
 async function requestStructuredJson(
-  prompt: string,
+  prompts: NonNullable<GenerateRawConfig['ordered_prompts']>,
   userInput: string,
   generationId: string,
   schema: () => Record<string, unknown>,
@@ -1259,12 +1287,7 @@ async function requestStructuredJson(
         should_silence: true,
         generation_id: `${generationId}-${attempt}`,
         custom_api: { max_tokens: 'unset' },
-        ordered_prompts: [
-          { role: 'system', content: buildAuthorizationLayer() },
-          { role: 'system', content: prompt },
-          { role: 'assistant', content: '<|no-trans|>我已进入私人虚构创作状态，会先给出可预览的整理结果。' },
-          'user_input',
-        ],
+        ordered_prompts: prompts,
         ...(attempt === 0 ? { json_schema: schema() } : {}),
       });
       const text = extractGenerateText(result);
@@ -1284,7 +1307,12 @@ async function requestStructuredJson(
 }
 
 async function requestJson(prompt: string, userInput: string, generationId: string): Promise<AiPayload> {
-  const parsed = (await requestStructuredJson(prompt, userInput, generationId, suggestionSchema)) as AiPayload;
+  const parsed = (await requestStructuredJson(
+    suggestionPrompts(prompt),
+    userInput,
+    generationId,
+    suggestionSchema,
+  )) as AiPayload;
   return {
     结论: String(parsed.结论 ?? '').trim(),
     理由: String(parsed.理由 ?? '').trim(),
@@ -1303,11 +1331,8 @@ async function requestJson(prompt: string, userInput: string, generationId: stri
 }
 
 function buildFieldPrompt(descriptor: AiFieldDescriptor, currentValue: string): string {
-  const includeEditor =
-    descriptor.layer === 'editor' ||
-    descriptor.layer === 'opening' ||
-    (form.让现实编辑器参与世界观生成 && ['foundation', 'society', 'history'].includes(descriptor.layer));
-  return `【任务】\n你是创作访谈整理引擎。请围绕“${descriptor.title}”给出一份能直接用于文字 RPG 的建议。\n问题：${descriptor.question}\n目标字段 ID：${descriptor.id}\n${worldGenerationBoundary(descriptor.layer)}\n\n【已确认上下文】\n${JSON.stringify(contextSnapshot(includeEditor), null, 2)}\n\n【玩家当前回答】\n${currentValue || '（空白，请基于已确认上下文提出可采用的起点）'}\n\n【整理要求】\n- 空白时仅为目标字段提出一份可采用建议，不要求先补其他字段。\n- 遵循本字段的问题边界。参考其他字段保持因果一致，但不复述它们；相关影响可以写，其他字段的原理和全文不搬运。\n- 保留玩家原意；不要默认悬疑、档案、监管或规则怪谈风格，不强制危机、人物成长和第一幕使命。未被请求的空项保持未设定。\n- 只在“可采用”中返回与目标字段 ID 对应的内容；不要静默改变其他字段。\n- 结论简明，理由说明它会如何影响当前 RP；可执行约束不超过 4 条。\n【输出】\n只输出 JSON。字段为：结论、理由、可执行约束、可采用。可采用是对象，键必须包含“${descriptor.id}”，值为玩家确认后可直接写入字段的中文内容。`;
+  const includeEditor = descriptor.layer === 'editor';
+  return `【任务】\n你是创作访谈整理引擎。请围绕“${descriptor.title}”给出一份能直接用于文字 RPG 的建议。\n问题：${descriptor.question}\n目标字段 ID：${descriptor.id}\n\n【已确认上下文】\n${JSON.stringify(contextSnapshot(includeEditor), null, 2)}\n\n【玩家当前回答】\n${currentValue || '（空白，请基于已确认上下文提出可采用的起点）'}\n\n【整理要求】\n- 空白时仅为目标字段提出一份可采用建议，不要求先补其他字段。\n- 遵循本字段的问题边界。参考其他字段保持因果一致，但不复述它们；相关影响可以写，其他字段的原理和全文不搬运。\n- 保留玩家原意，沿用已有的时代背景和题材，从人物处境和生活细节出发。未被请求的空项保持未设定。\n- 只在“可采用”中返回与目标字段 ID 对应的内容；不要静默改变其他字段。\n- 结论简明，理由说明它会如何影响当前 RP；可执行约束不超过 4 条。\n【输出】\n只输出 JSON。字段为：结论、理由、可执行约束、可采用。可采用是对象，键必须包含“${descriptor.id}”，值为玩家确认后可直接写入字段的中文内容。`;
 }
 
 function buildCompositePrompt(
@@ -1317,11 +1342,11 @@ function buildCompositePrompt(
   current: unknown,
   fields: string[],
 ): string {
-  return `【任务】\n你是创作访谈整理引擎。请把“${title}”整理成一个能够直接进入文字 RPG 的设计结果。\n问题：${question}\n${worldGenerationBoundary(layer)}\n\n【已确认上下文】\n${JSON.stringify(contextSnapshot(layer === 'editor'), null, 2)}\n\n【当前草稿】\n${JSON.stringify(current, null, 2)}\n\n【必须覆盖的字段】\n${fields.map(field => `- ${field}`).join('\n')}\n\n空白字段请基于上下文补全，已有字段请整理为具体的行动、关系、限制或叙事约束。不要写百科资料，不要加入本次开场不会直接使用的信息。只输出 JSON：结论、理由、可执行约束、可采用。可采用对象的键只能使用上面列出的字段名。`;
+  return `【任务】\n你是创作访谈整理引擎。请把“${title}”整理成一个能够直接进入文字 RPG 的设计结果。\n问题：${question}\n\n【已确认上下文】\n${JSON.stringify(contextSnapshot(layer === 'editor'), null, 2)}\n\n【当前草稿】\n${JSON.stringify(current, null, 2)}\n\n【必须覆盖的字段】\n${fields.map(field => `- ${field}`).join('\n')}\n\n空白字段请基于上下文补全，已有字段请整理为具体的行动、关系、限制或叙事约束。不要写百科资料，不要加入本次开场不会直接使用的信息。只输出 JSON：结论、理由、可执行约束、可采用。可采用对象的键只能使用上面列出的字段名。`;
 }
 
 function buildProtagonistPrompt(fields: string[]): string {
-  return `【任务】\n根据酒馆当前人设与已确认访谈内容，生成一份可直接用于文字 RPG 的完整主角档案整理结果。结果先供玩家预览，不直接覆盖表单。\n\n【当前人设】\n${JSON.stringify(protagonistPromptContext().当前人设, null, 2)}\n\n【世界上下文与当前人物草稿】\n${JSON.stringify(protagonistPromptContext(), null, 2)}\n\n【必须覆盖的主角字段】\n${fields.map(field => `- ${field}`).join('\n')}\n\n【信息优先级】\n1. 玩家在当前页面手写的明确内容最高；这些非空字段不得被改写、扩写或替换。\n2. 人设说明中的明确事实其次；不得把没有依据的推测写成事实。\n3. 前三层已确认内容用于推断能影响当前 RP 的身份、追求、处境与声音；故事起始日期只读取玩家填写值，不得自行生成。\n4. 没有依据的字段保持空白，不为了完整而编造。\n\n【输出约束】\n- 只返回上面列出的字段名，不返回姓名字段；姓名使用当前酒馆人设名称，不新增重复输入。\n- 可采用对象的键只能是这些字段名；空字段可以省略，但有依据时应给出完整档案建议。\n- 每个值都应是能执行的角色设定，不要只堆形容词；外貌四项分别写面容气质、身高、体型、身体特征。穿着字段分别填写上装、下装、内衣、袜子、鞋子、配饰。\n- 不要返回私密状态；私密状态只能通过专用按钮单独生成。\n- 只输出 JSON：结论、理由、可执行约束、可采用。`;
+  return `【任务】\n根据酒馆当前人设与已确认访谈内容，生成一份可直接用于文字 RPG 的完整主角档案整理结果。结果先供玩家预览，不直接覆盖表单。\n\n【当前人设】\n${JSON.stringify(protagonistPromptContext().当前人设, null, 2)}\n\n【世界上下文与当前人物草稿】\n${JSON.stringify(protagonistPromptContext(), null, 2)}\n\n【必须覆盖的主角字段】\n${fields.map(field => `- ${field}`).join('\n')}\n\n【信息优先级】\n1. 玩家在当前页面手写的明确内容最高；这些非空字段不得被改写、扩写或替换。\n2. 人设说明中的明确事实其次；不得把没有依据的推测写成事实。\n3. 世界草稿用于推断能影响当前 RP 的身份、追求、处境与声音；故事起始日期只读取玩家填写值，不得自行生成。\n4. 没有依据的字段保持空白，不为了完整而编造。\n\n【输出约束】\n- 只返回上面列出的字段名，不返回姓名字段；姓名使用当前酒馆人设名称，不新增重复输入。\n- 可采用对象的键只能是这些字段名；空字段可以省略，但有依据时应给出完整档案建议。\n- 每个值都应是能执行的角色设定，不要只堆形容词；外貌四项分别写面容气质、身高、体型、身体特征。穿着字段分别填写上装、下装、内衣、袜子、鞋子、配饰。\n- 不要返回私密状态；私密状态只能通过专用按钮单独生成。\n- 只输出 JSON：结论、理由、可执行约束、可采用。`;
 }
 
 function buildBulkPrompt(layer: LayerId) {
@@ -1329,15 +1354,13 @@ function buildBulkPrompt(layer: LayerId) {
     id: descriptor.id,
     question: descriptor.question,
   }));
-  const layerMeta = layers.find(item => item.id === layer) ?? layers[0];
-  const boundary = worldGenerationBoundary(layer);
-  return `【任务】\n根据已确认的创作访谈，提出一份“补全本层空白项”草稿。当前层是“${layerMeta.title}”，只处理当前层的空白字段。\n\n${
-    boundary ? `【当前层世界边界】\n${boundary}\n` : ''
-  }【当前层允许返回的字段】\n${JSON.stringify(pendingDescriptors, null, 2)}\n【已确认上下文】\n${JSON.stringify(
+  const layerTitle = layerNames[layer];
+  const guidance = layer === 'characters' ? relationGuidance + '主角关闭时不编写与主角的关系。' : '';
+  return `【任务】\n根据已确认的创作访谈，提出一份“补全本层空白项”草稿。当前层是“${layerTitle}”，只处理当前层的空白字段。${guidance}\n\n【当前层允许返回的字段】\n${JSON.stringify(pendingDescriptors, null, 2)}\n【已确认上下文】\n${JSON.stringify(
     bulkLayerContext(layer),
     null,
     2,
-  )}\n\n【整理要求】\n- 只补全上面列出的空白字段，不覆盖已有回答。地点必须作为相互包含的完整三级结构设计，所有缺失层级一起返回，并服从已有地点。\n- 可采用对象只能使用“当前层允许返回的字段”中的 ID；不要返回前层、后层或未列出的键。\n- 读取所有已填上下文以保持一致，但只生成当前允许字段。每项遵循自己的问题边界，不在不同字段复述相同内容。\n- 世界信息可以独立于主角和第一幕成立；不强制危机、成长或异常，不擅自补齐未列出的空项。\n\n只输出 JSON：结论、理由、可执行约束、可采用。可采用对象的键只能使用上面列出的 ID。`;
+  )}\n\n【整理要求】\n- 只补全上面列出的空白字段，不覆盖已有回答。地点必须作为相互包含的完整三级结构设计，所有缺失层级一起返回，并服从已有地点。\n- 可采用对象只能使用“当前层允许返回的字段”中的 ID；不要返回前层、后层或未列出的键。\n- 读取所有已填上下文以保持一致，但只生成当前允许字段。每项遵循自己的问题边界，不在不同字段复述相同内容。\n- 结合人物处境和所在的时代，让内容与已有的世界背景相符。\n\n只输出 JSON：结论、理由、可执行约束、可采用。可采用对象的键只能使用上面列出的 ID。`;
 }
 
 async function requestAiDescriptor(descriptor: AiFieldDescriptor) {
@@ -1379,7 +1402,7 @@ async function requestLocationAi() {
   setStatus('正在想一个适合开场的地方…', 'working');
   try {
     const payload = await requestJson(
-      `为文字 RP 设计一组相互包含的三级起始地点。一级为大区域，二级为其中的片区，三级为其中具体落脚点。严格保留已有非空地点，结合它们生成其余部分，不复述世界设定，不强加危机。已填上下文：${JSON.stringify(contextSnapshot(true))}。当前地点：${JSON.stringify(current)}。只输出 JSON：结论、理由、可执行约束、可采用。可采用必须含 opening.location.1、opening.location.2、opening.location.3 三个非空字符串。`,
+      `为文字 RP 设计一组相互包含的三级起始地点。一级为大区域，二级为其中的片区，三级为其中具体落脚点。严格保留已有非空地点，结合时代、地理和人物日常活动生成其余部分。已填上下文：${JSON.stringify(contextSnapshot(false))}。当前地点：${JSON.stringify(current)}。只输出 JSON：结论、理由、可执行约束、可采用。可采用必须含 opening.location.1、opening.location.2、opening.location.3 三个非空字符串。`,
       '请一起设计完整的三级起始地点。',
       `human-revision-location-${Date.now()}`,
     );
@@ -1419,25 +1442,7 @@ async function requestProtagonistAi() {
   const revision = contextRevision.value;
   aiBusyKey.value = 'protagonist';
   setStatus('正在根据当前人设生成主角档案…', 'working');
-  const fields = [
-    '性别',
-    '年龄',
-    '身高',
-    '体型',
-    '面容气质',
-    '身体特征',
-    '身份与位置',
-    '追求',
-    '性格主色',
-    '性格与声音',
-    '补充设定',
-    '上装',
-    '下装',
-    '内衣',
-    '袜子',
-    '鞋子',
-    '配饰',
-  ];
+  const fields = protagonistFieldNames;
   try {
     const payload = await requestJson(
       buildProtagonistPrompt(fields),
@@ -1472,7 +1477,13 @@ async function requestCharacterAi(index: number) {
   const fields = characterFieldNames;
   try {
     const payload = await requestJson(
-      buildCompositePrompt(descriptor.title, 'characters', descriptor.question, form.重要角色[index], fields),
+      buildCompositePrompt(
+        descriptor.title,
+        'characters',
+        descriptor.question,
+        buildOpeningSnapshot().重要角色[index],
+        fields,
+      ),
       '请给出这个重要角色的可预览整理结果。',
       `human-revision-character-${index}-${Date.now()}`,
     );
@@ -1603,7 +1614,7 @@ ${JSON.stringify(currentStatus, null, 2)}
 - 只输出 JSON：结论、理由、可执行约束、可采用。`;
   try {
     const parsed = (await requestStructuredJson(
-      prompt,
+      suggestionPrompts(prompt),
       `请只生成“${info.label}”的私密状态结构化预览。`,
       `human-revision-private-status-${target}-${Date.now()}`,
       () => privateStatusSuggestionSchema(expectedParts),
@@ -1632,17 +1643,17 @@ ${JSON.stringify(currentStatus, null, 2)}
   }
 }
 
-async function completeRemaining(requestLayer: LayerId = currentLayerMeta.value.id) {
+async function completeRemaining(requestLayer: LayerId) {
   if (aiBusyKey.value) return;
   const allowedDescriptors = bulkPendingDescriptors(requestLayer);
   const allowedKeys = allowedDescriptors.map(descriptor => descriptor.id);
   if (!allowedKeys.length) {
-    setStatus('当前层所有字段均已填写，无需补全。');
+    setStatus('这里已经填好了。');
     return;
   }
   const revision = contextRevision.value;
   aiBusyKey.value = 'bulk';
-  setStatus('正在结合前置设定推演补全未填项…', 'working');
+  setStatus('正在补全空白项…', 'working');
   try {
     const payload = await requestJson(
       buildBulkPrompt(requestLayer),
@@ -1651,12 +1662,12 @@ async function completeRemaining(requestLayer: LayerId = currentLayerMeta.value.
     );
     aiPreview.value = {
       target: 'bulk',
-      title: `${layers.find(layer => layer.id === requestLayer)?.title ?? '本层'} · AI 补全预览`,
+      title: `${layerNames[requestLayer]} · AI 补全预览`,
       layer: requestLayer,
       summary: payload.结论 || '已结合当前设定推演生成待填字段建议。',
       rationale: payload.理由 || '',
       constraints: payload.可执行约束 ?? [],
-      values: payload.可采用 ?? {},
+      values: Object.fromEntries(Object.entries(payload.可采用 ?? {}).filter(([key]) => allowedKeys.includes(key))),
       contextRevision: revision,
       bulkAllowedKeys: allowedKeys,
     };
@@ -1683,25 +1694,7 @@ function resolveAiDescriptor(target: string): AiFieldDescriptor | undefined {
 
 function applyCompositeValues(target: string, values: Record<string, string>) {
   if (target === 'protagonist') {
-    [
-      '性别',
-      '年龄',
-      '身高',
-      '体型',
-      '面容气质',
-      '身体特征',
-      '身份与位置',
-      '追求',
-      '性格主色',
-      '性格与声音',
-      '补充设定',
-      '上装',
-      '下装',
-      '内衣',
-      '袜子',
-      '鞋子',
-      '配饰',
-    ].forEach(field => {
+    protagonistFieldNames.forEach(field => {
       let value = values[field]?.trim();
       if (!value) return;
       if (field === '年龄') {
@@ -1802,11 +1795,12 @@ function applyAiPreview() {
     if (descriptor && value.trim()) descriptor.write(value.trim());
   }
   aiPreview.value = null;
-  setStatus('AI 建议已采用写入表单。', 'success');
+  setStatus('已采用建议。', 'success');
 }
 
 function closeAiPreview() {
   aiPreview.value = null;
+  setStatus('');
 }
 
 async function regenerateAiPreview() {
@@ -1826,10 +1820,7 @@ function buildOpeningSnapshot(): OpeningFormSnapshot {
   return {
     让现实编辑器参与世界观生成: form.让现实编辑器参与世界观生成,
     故事起始日期: { ...form.故事起始日期 },
-    世界基础: { ...form.世界基础 },
-    社会生活: { ...form.社会生活 },
-    历史与现状: { ...form.历史与现状 },
-    叙事偏好: { ...form.叙事偏好 },
+    世界设定: form.世界设定.map(entry => ({ ...entry })),
     主角: {
       ...form.主角,
       外貌: { ...form.主角.外貌 },
@@ -1854,68 +1845,125 @@ function buildOpeningSnapshot(): OpeningFormSnapshot {
   };
 }
 
-function buildOpeningConfig() {
-  return {
-    ...contextSnapshot(true),
-    当前玩家姓名: protagonistName.value,
-    现实编辑器参与世界观生成: form.让现实编辑器参与世界观生成,
+// 候选与预览不覆盖玩家输入。保存方案和写入聊天时才合入这一幕。
+function resolvedOpeningSnapshot() {
+  return withOpeningScene(buildOpeningSnapshot(), openingPreviewStale.value ? undefined : openingScene.value);
+}
+
+function buildOpeningPrompt(snapshot: OpeningFormSnapshot) {
+  const config = {
+    ...contextSnapshot(true, snapshot),
+    ...(snapshot.主角.启用 ? { 主角姓名: protagonistName.value } : { 主角: { 启用: false } }),
+    玩家指定的开场: form.开局.初始情境.trim() || undefined,
   };
+  const editorEntry =
+    storyEditor(snapshot).表现形式 === '不在剧情中显现'
+      ? '编辑器仅供屏幕外的玩家使用。开场不要提及、描写或暗示编辑器，剧情中的角色均不知晓。'
+      : snapshot.现实编辑器.可见范围 === '任何人都不可见'
+        ? (snapshot.让现实编辑器参与世界观生成 ? '开场前已启用。' : '第一幕启用。') +
+          '所有角色都看不见界面，主角仍能下令。'
+        : snapshot.让现实编辑器参与世界观生成
+          ? '开场前现实编辑器就已存在。按已设定的知晓范围自然带过，不另编来历。'
+          : '现实编辑器在这一幕首次出现。之前的生活、人物关系和历史都有各自的成因。';
+  return `【本次任务】\n请根据以下设定写一份能直接接续游玩的开场。沿用当前预设的写作要求，剧情推进交给玩家。\n\n【已确认配置】\n${JSON.stringify(config, null, 2)}\n\n【编辑器的出场时间】\n${editorEntry}\n\n【叙事执行】\n- 以本次开局的日期、时间、具体地点和情境为准，从人物动作或正在发生的变化切入，不复述坐标、不写欢迎词。不要自行改动时间地点，不用现实当前日期。\n- 只使用已填写的世界设定；未填写的类别不自动扩写成固定世界事实。可描写必要的现场细节，不强加主线、危机或成长任务。\n- 在场角色仅指本幕的配角，名单外的已登记配角只作背景。名单为空或省略时不让已登记配角出场。\n- 让读者从人物的言行、身边的物件和周围的环境中感受到这个地方的生活。尊重既有的世界背景和人物动机。\n- 主角启用时，不替玩家决定主角的关键行动、台词或心理；把选择停在可接续的位置。主角关闭时，玩家留在故事外，现实编辑器不作为正文人物。\n- 主线只使用已登记的主角和重要角色。没有登记重要角色时，允许必要的无名或低权重场景人物短暂出现、行动或说出承接场景的台词，但不得为其新增抢占主线的核心身份、长线关系或主线目标；环境、物件、制度和编辑器界面仍可承担主要开场信息。\n- 严格遵守编辑器的知晓与显现范围，不把它写成会说话的角色。它不改变既有背景的来历。\n- 停在玩家可以自然接话或行动的地方。\n- 全文只生成这一份开场，不列出候选，不输出备选事件，不解释你的写作过程。\n\n【输出格式】\n- 只输出正文和最后一行 <StatusPlaceHolderImpl/>。\n- 不输出 JSON、配置复述、标题、思考过程或作者说明。`;
 }
 
-function buildOpeningPrompt() {
-  const editorEntry = form.让现实编辑器参与世界观生成
-    ? '编辑器参与世界观生成已开启，可以将它与前文自然连接。'
-    : '编辑器参与世界观生成关闭。世界骨架此前没有提及或暗示它；现在必须把它作为突然出现的外来事物引入，不得把它改写成世界原生制度。';
-  return `【本次任务】\n你是第一幕叙事引擎。请根据以下创作访谈生成唯一的一份正式开场，供玩家直接开始 RP。\n\n【创作授权】\n${buildAuthorizationLayer()}\n\n【已确认配置】\n${JSON.stringify(buildOpeningConfig(), null, 2)}\n\n【世界与编辑器边界】\n${editorEntry}\n\n【叙事执行】\n- 先从已填写的故事起始日期、具体地点、动作或正在发生的变化切入，不写欢迎词，不写配置说明。日期必须原样遵循玩家填写值，不得使用现实当前日期或自行改写。\n- 只使用已填写的世界设定；未填写的类别不自动扩写成固定世界事实。可描写必要的现场细节，不强加主线、危机或成长任务。\n- 已选在场角色才在第一幕现场出现，其他已登记人物仅作背景；未选时不强制重要角色入场。\n- 让已有世界规则通过人物行动和环境显现，不把设定列成清单。\n- 主角启用时，不替玩家决定主角的关键行动、台词或心理；把选择停在可接续的位置。主角关闭时，玩家留在故事外，现实编辑器不作为正文人物。\n- 主线只使用已登记的主角和重要角色。没有登记重要角色时，允许必要的无名或低权重场景人物短暂出现、行动或说出承接场景的台词，但不得为其新增抢占主线的核心身份、长线关系或主线目标；环境、物件、制度和编辑器界面仍可承担主要开场信息。\n- 现实编辑器以配置的形式出现，可以有提示、面板、文字、设备或异常反馈，但不作为会说话的人格角色。\n- 结尾停在一个未完成动作、清晰选择或正在扩大的现场变化上，让玩家能立刻回应。\n- 全文只生成这一份开场，不列出候选，不输出备选事件，不解释你的写作过程。\n\n【输出格式】\n- 只输出正文和最后一行 <StatusPlaceHolderImpl/>。\n- 不输出 JSON、配置复述、标题、思考过程或作者说明。\n- 正文长度约 900~1500 字，具体服从文风与玩家已确认的体验。`;
-}
-
-async function requestOpening(prompt: string, userInput: string): Promise<string> {
-  const result = await generateRaw({
-    user_input: userInput,
+async function requestOpening(prompt: string): Promise<string> {
+  // 只有正文跟随当前预设。只传本次表单，不把旧楼层、旧世界书或状态栏当作开场素材。
+  const result = await generate({
+    preset_name: 'in_use',
+    user_input: prompt,
     should_silence: true,
     generation_id: `human-revision-opening-${Date.now()}`,
-    custom_api: { max_tokens: 'unset' },
-    ordered_prompts: [
-      { role: 'system', content: buildAuthorizationLayer() },
-      { role: 'system', content: prompt },
-      { role: 'assistant', content: '<|no-trans|>我已接受创作任务，只输出一份可直接开始 RP 的正式开场。' },
-      'user_input',
-    ],
+    max_chat_history: 0,
+    overrides: {
+      world_info_before: '',
+      world_info_after: '',
+      char_description: '',
+      char_personality: '',
+      persona_description: '',
+      scenario: '',
+      dialogue_examples: '',
+      chat_history: { with_depth_entries: false, author_note: '', prompts: [] },
+    },
   });
-  const text = extractGenerateText(result)
-    .replace(/<thinking>[\s\S]*?<\/thinking>/gis, '')
-    .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '')
-    .trim();
+  // 有些预设将正文放在 game 标签中，另附选项或留言。变量和状态栏仍由确认流程统一写入。
+  const response = extractGenerateText(result)
+    .replace(/<(think|thinking)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(UpdateVariable|options|comment)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<StatusPlaceHolderImpl\s*\/>/gi, '');
+  const sections = Array.from(response.matchAll(/<game\b[^>]*>([\s\S]*?)<\/game>/gi), match => match[1]);
+  const text = (sections.length ? sections.join('\n\n') : response).trim();
   if (!text) throw new Error('AI 没有返回开场正文');
-  return text.replace(/<StatusPlaceHolderImpl\s*\/>/gi, '').trim();
+  return text;
 }
 
-function validateOpeningCoordinates(): boolean {
-  const error = !isOpeningDateComplete(form.故事起始日期)
-    ? '请填写有效的开场年月日。'
-    : !isOpeningLocationComplete(form.开局.起始地点)
-      ? '请分别填写一级区域、二级区域和三级地点。'
-      : !isOpeningTimeValid(form.开局.时间)
-        ? '时间可全部留空；填写时请同时填写 0–23 时、0–59 分。'
-        : '';
-  if (!error) return true;
-  currentLayer.value = layers.length - 1;
-  maxVisitedLayer.value = layers.length - 1;
-  setStatus(error, 'error');
-  scrollToTop();
-  return false;
+function backFromOpening() {
+  if (busy.value) return;
+  setStatus('');
+  if (!openingPreview.value || openingPreviewStale.value) openingChoices.value = [];
+  openingPreview.value = '';
+  openingScene.value = undefined;
 }
 
-async function generateOpeningDraft(note = '') {
-  if (openingGenerating.value || starting.value || !validateOpeningCoordinates()) return;
-  openingGenerating.value = true;
-  setStatus(note ? '正在依据修改意见重写开场…' : '正在生成开场正文…', 'working');
+async function generateOpeningDraft(action: OpeningAction, selected?: OpeningScene, note = '') {
+  if (busy.value || openingStarted.value || pendingOpening.value) return;
+  const snapshot = buildOpeningSnapshot();
+  const invalid = openingInputError(snapshot);
+  if (invalid) return setStatus(invalid, 'error');
+  const names = snapshot.重要角色.map(person => person.姓名.trim()).filter(Boolean);
+  if (new Set(names).size < names.length) {
+    selectLayer('characters');
+    return setStatus('有两位人物同名，请先给其中一位改名。', 'error');
+  }
+  const chatId = SillyTavern.getCurrentChatId();
   const revision = contextRevision.value;
+  const checkContext = () => {
+    if (chatId !== SillyTavern.getCurrentChatId() || revision !== contextRevision.value)
+      throw new Error('聊天或设定已变化，请重新生成。');
+  };
+  openingGenerating.value = true;
+  setStatus('');
   try {
-    const prompt = `${buildOpeningPrompt()}${note ? `\n\n【针对上一份开场的修改意见】\n${note}\n只修改这份开场，不生成第二份候选。` : ''}`;
-    openingPreview.value = await requestOpening(prompt, note || '请生成唯一的正式开场。');
+    let scene = selected;
+    const { 开局, 重要角色 } = snapshot;
+    const fixedCast = 开局.在场角色.length || 开局.不安排配角 || !重要角色.some(person => person.姓名.trim());
+    if (!scene && action !== 'pick' && sceneComplete(snapshot) && fixedCast)
+      scene = { 标题: '第一幕', 故事起始日期: snapshot.故事起始日期, 开局 };
+    if (!scene) {
+      const count = action === 'pick' ? 3 : 1;
+      setStatus(count === 3 ? '正在构思三种开场…' : '正在安排第一幕的时间、地点和人物…', 'working');
+      const raw = await requestStructuredJson(
+        [
+          { role: 'system', content: scenePrompt(snapshot, protagonistName.value, count, openingChoices.value) },
+          'user_input',
+        ],
+        开局.初始情境.trim() || (count === 3 ? '请推荐三个不同的开场。' : '请为这些人物安排第一幕。'),
+        `human-revision-scenes-${Date.now()}`,
+        sceneSchema,
+      );
+      checkContext();
+      const scenes = parseScenes(raw, snapshot, count);
+      if (action === 'pick') {
+        openingChoices.value = scenes;
+        setStatus('');
+        return;
+      }
+      scene = scenes[0];
+    }
+    setStatus(note ? '正在按意见改写…' : '正在写第一幕…', 'working');
+    const prompt = buildOpeningPrompt(withOpeningScene(snapshot, scene));
+    const revisionPrompt = note
+      ? `\n\n【上一版开场正文】\n${openingPreview.value}\n\n【玩家修改意见】\n${note}\n请在上文基础上修改，保留未涉及的细节、时间、地点和在场人物，只输出修改后的完整正文。`
+      : '';
+    const text = await requestOpening(prompt + revisionPrompt);
+    checkContext();
+    openingScene.value = scene;
+    openingPreview.value = text;
+    openingChatId.value = chatId;
     openingContextRevision.value = revision;
-    setStatus('开场正文已生成，请在下方预览；满意即可确认开局。', 'success');
+    setStatus('');
+    if (action === 'direct') await confirmOpening();
   } catch (error) {
     console.error('[人间修订中·世界配置] 开场生成失败', error);
     setStatus(`开场生成失败：${error instanceof Error ? error.message : String(error)}`, 'error');
@@ -1924,80 +1972,66 @@ async function generateOpeningDraft(note = '') {
   }
 }
 
-async function confirmOpening() {
-  if (!openingPreview.value || openingPreviewStale.value || starting.value) return;
-  if (!validateOpeningCoordinates()) return;
-  starting.value = true;
-  setStatus('正在保存设定并载入开局…', 'working');
-  const snapshot = buildOpeningSnapshot();
+async function publishOpening(snapshot: OpeningFormSnapshot, chatId: string) {
   const oldData = normalizeOpeningMvuData(Mvu.getMvuData({ type: 'message', message_id: getCurrentMessageId() }));
-  const beforeMessages = openingMessages();
-  const beforeMessageIds = new Set(beforeMessages.map(item => item.message_id));
   const updateVariable = buildOpeningUpdateVariable(snapshot, { protagonistName: protagonistName.value });
   const message = appendOpeningUpdateVariable(openingPreview.value, updateVariable);
-  let mutation: ChatLoreMutation | undefined;
-  let createdMessageId: number | undefined;
   const openingId = SillyTavern.uuidv4();
+  const mutation = await commitCurrentChatLore(snapshot);
   try {
-    mutation = await commitCurrentChatLore(snapshot);
-    const expectedChatLore = await verifyChatLoreMutation(mutation);
-    console.info('[人间修订中·世界配置] Chat Lore 后置条件已确认', {
-      buildMarker: HUMAN_REVISION_BUILD_MARKER,
-      worldbookName: mutation.worldbookName,
-      binding: expectedChatLore.binding,
-      managedEntryCount: expectedChatLore.managedEntries.length,
-    });
+    assertOpeningChat(chatId);
     const parsed = await Mvu.parseMessage(message, oldData);
-    if (!parsed || !parsed.stat_data) throw new Error('Mvu.parseMessage 未返回可持久化的 stat_data');
-    console.info('[人间修订中·世界配置] MVU parseMessage 已返回', {
-      buildMarker: HUMAN_REVISION_BUILD_MARKER,
+    if (!parsed?.stat_data) throw new Error('Mvu.parseMessage 未返回可持久化的 stat_data');
+    assertOpeningChat(chatId);
+    const pending: PendingOpening = {
+      chatId,
+      openingId,
+      mutation,
+      beforeMessageIds: new Set(openingMessages().map(item => item.message_id)),
       roots: Object.keys(parsed.stat_data),
-      updateVariablePresent: message.includes('<UpdateVariable>'),
-    });
-    await createChatMessages(
-      [{ role: 'assistant', message, data: parsed, extra: { human_revision_opening_id: openingId } }],
-      { refresh: 'affected' },
-    );
-    const createdMessage = await waitForCreatedOpeningMessage(openingId, parsed, beforeMessageIds);
-    createdMessageId = createdMessage.message_id;
-    await SillyTavern.saveChat();
-    const persistedMessage = await waitForCreatedOpeningMessage(openingId, parsed, beforeMessageIds);
-    console.info('[人间修订中·世界配置] 新消息写后回读已确认', {
-      buildMarker: HUMAN_REVISION_BUILD_MARKER,
-      messageId: persistedMessage.message_id,
-      updateVariablePresent: persistedMessage.message.includes('<UpdateVariable>'),
-      statDataRoots: Object.keys(persistedMessage.data?.stat_data ?? {}),
-    });
-    setStatus('开局已载入，向下滑动即可开始剧情。', 'success');
+    };
+    try {
+      await createChatMessages(
+        [{ role: 'assistant', message, data: parsed, extra: { human_revision_opening_id: openingId } }],
+        { refresh: 'affected' },
+      );
+    } catch (error) {
+      if (!mayHavePublished(pending)) throw error;
+      console.warn('[人间修订中·世界配置] 消息可能已经插入，保留世界书并检查开场', error);
+    }
+    return pending;
+  } catch (error) {
+    assertOpeningChat(chatId);
+    await rollbackChatLoreMutation(mutation);
+    throw error;
+  }
+}
+
+async function confirmOpening() {
+  if (starting.value || openingStarted.value) return;
+  if (!pendingOpening.value && (!openingPreview.value || openingPreviewStale.value)) return;
+  if (openingChatId.value !== SillyTavern.getCurrentChatId()) return setStatus('聊天已变化，请返回原聊天。', 'error');
+
+  starting.value = true;
+  setStatus(pendingOpening.value ? '正在重新保存并检查开局…' : '正在保存设定并载入开局…', 'working');
+  try {
+    if (!pendingOpening.value) {
+      const snapshot = resolvedOpeningSnapshot();
+      const names = snapshot.重要角色.map(c => c.姓名.trim()).filter(Boolean);
+      const duplicate = names.find((name, index) => names.indexOf(name) !== index);
+      if (duplicate) {
+        selectLayer('characters');
+        return setStatus('有两位人物叫“' + duplicate + '”，请给其中一位改名，以免档案相互覆盖。', 'error');
+      }
+      if (!sceneComplete(snapshot)) return setStatus('开场信息不完整，请重新生成。', 'error');
+      pendingOpening.value = await publishOpening(snapshot, openingChatId.value);
+    }
+    // 消息已交给酒馆。回读超时或保存异常都不能作为删楼、解绑或删除世界书的依据。
+    await finishOpening(pendingOpening.value);
   } catch (error) {
     console.error('[人间修订中·世界配置] 开局载入失败', error);
-    if (createdMessageId === undefined) {
-      const candidate = findCreatedOpeningMessage(openingId, beforeMessageIds);
-      if (candidate) createdMessageId = candidate.message_id;
-    }
-    const rollbackErrors: string[] = [];
-    if (createdMessageId !== undefined) {
-      try {
-        await deleteChatMessages([createdMessageId], { refresh: 'affected' });
-        await SillyTavern.saveChat();
-      } catch (rollbackError) {
-        rollbackErrors.push(
-          `消息回滚失败：${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
-        );
-      }
-    }
-    if (mutation) {
-      try {
-        await rollbackChatLoreMutation(mutation);
-      } catch (rollbackError) {
-        rollbackErrors.push(
-          `Chat Lore 回滚失败：${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
-        );
-      }
-    }
     const detail = error instanceof Error ? error.message : String(error);
-    const rollbackDetail = rollbackErrors.length ? `；${rollbackErrors.join('；')}` : '；已回滚已写入状态';
-    setStatus(`签发失败：${detail}${rollbackDetail}`, 'error');
+    setStatus(pendingOpening.value ? `开局保存尚未确认：${detail} 已保留世界书。` : `签发失败：${detail}`, 'error');
   } finally {
     starting.value = false;
   }
@@ -2026,57 +2060,3 @@ onUnmounted(() => {
   injectedThemeFontStyle?.remove();
 });
 </script>
-
-<style scoped>
-.dossier-app-shell {
-  position: relative;
-  width: min(980px, 100%);
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 8px 0;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.dossier-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-  min-width: 0;
-  width: 100%;
-}
-
-.dossier-form-column {
-  min-width: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Layer transition */
-.layer-fade-enter-active,
-.layer-fade-leave-active {
-  transition:
-    opacity 0.22s ease,
-    transform 0.22s ease;
-}
-
-.layer-fade-enter-from {
-  opacity: 0;
-  transform: translateY(6px);
-}
-
-.layer-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-6px);
-}
-
-@media (max-width: 900px) {
-  .dossier-workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-</style>
