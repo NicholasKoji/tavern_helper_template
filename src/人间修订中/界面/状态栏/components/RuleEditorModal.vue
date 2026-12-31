@@ -1,571 +1,597 @@
 <template>
-  <div class="rule-modal-backdrop" @click.self="$emit('close')" @keydown.esc="$emit('close')">
-    <section ref="modalCard" class="rule-modal-card" role="dialog" aria-modal="true" aria-labelledby="rule-modal-title">
-      <header class="modal-header">
-        <div class="header-left">
-          <span class="modal-kicker">REALITY EDITOR · REVISION</span>
-          <h2 id="rule-modal-title" class="modal-title">现实编辑器 · 规则修订</h2>
-        </div>
-        <button class="close-btn" type="button" aria-label="关闭规则编辑器" @click="$emit('close')">
-          <X :size="16" />
-        </button>
-      </header>
+  <section class="editor" aria-label="修改规则" @input="clearError">
+    <header>
+      <button v-if="editing || preview" class="square" aria-label="返回" :disabled="locked" @click="back">
+        <ArrowLeft :size="19" />
+      </button>
+      <h2>{{ editing ? '编辑规则' : preview ? '挑选草稿' : '修改规则' }}</h2>
+      <button class="square" aria-label="关闭修改规则" :disabled="busy" @click="emit('close')"><X :size="19" /></button>
+    </header>
 
-      <div class="modal-body-scroll">
-        <p class="modal-lead">在此签发、修订或废止生效规则。确认后立即写入最新楼层变量，下一轮正文将按新常识显化。</p>
+    <nav v-if="!editing && !preview" aria-label="修改方式">
+      <button v-for="tab in modes" :key="tab" :aria-pressed="mode === tab" :disabled="locked" @click="switchMode(tab)">
+        {{ tab }}<small v-if="tab === '已有规则'">{{ records.length }}</small>
+      </button>
+    </nav>
 
-        <!-- AI 起草方向提示词 -->
-        <div class="ai-hint-box">
-          <label class="hint-label" for="rule-ai-hint-input">
-            <Sparkles :size="13" class="hint-icon" />
-            <span>AI 篡改方向（可选输入）</span>
-          </label>
-          <textarea
-            id="rule-ai-hint-input"
-            :value="aiHint"
-            class="dossier-textarea ai-hint-input"
-            rows="3"
-            placeholder="例如：设定该区域的所有人在午夜前必须穿戴特定样式的配饰…"
-            @input="$emit('update:aiHint', ($event.target as HTMLTextAreaElement).value)"
-          ></textarea>
-        </div>
-
-        <!-- 三类规则编辑板块 -->
-        <section v-for="group in editorGroups" :key="group.key" class="rule-group-card">
-          <header class="group-header">
-            <div class="group-title-wrap">
-              <h3 class="group-title">{{ group.title }}</h3>
-              <span class="group-count-badge">{{ ruleEditorState[group.key].length }}</span>
-            </div>
-
-            <div class="group-actions">
-              <button
-                class="rule-tool-btn ai-tamper-btn"
-                type="button"
-                :class="{ 'is-busy': aiBusy[group.key] }"
-                :disabled="aiBusy[group.key]"
-                @click="$emit('suggestRules', group.key)"
-              >
-                <WandSparkles :size="13" />
-                <span>{{ aiBusy[group.key] ? '篡改中…' : '常识篡改' }}</span>
-              </button>
-              <button class="rule-tool-btn add-btn" type="button" @click="$emit('addRuleRow', group.key)">
-                <Plus :size="13" stroke-width="2.2" />
-                <span>添加</span>
-              </button>
-            </div>
-          </header>
-
-          <!-- AI 体系草稿横幅 -->
-          <div v-if="aiDraft[group.key].主题" class="ai-draft-banner">
-            <span class="draft-tag">AI 体系草稿</span>
-            <strong class="draft-theme">{{ aiDraft[group.key].主题 }}</strong>
-            <p v-if="aiDraft[group.key].说明" class="draft-desc">{{ aiDraft[group.key].说明 }}</p>
-            <p v-if="group.scoped && aiDraft[group.key].对象" class="draft-scope">
-              作用范围：{{ aiDraft[group.key].对象 }}
-            </p>
-          </div>
-
-          <!-- 空列表提示 -->
-          <p v-if="ruleEditorState[group.key].length === 0" class="group-empty-notice">
-            该类暂无生效规则，留空即保持默认秩序。
-          </p>
-
-          <!-- 规则行列表 -->
-          <div class="rule-rows-list">
-            <div
-              v-for="(row, index) in ruleEditorState[group.key]"
-              :key="`${group.key}-${index}`"
-              class="rule-row-card"
-              :class="{ 'is-scoped': group.scoped }"
+    <div v-if="mode === '已有规则' && !editing" class="existing">
+      <p v-if="!records.length">还没有生效的规则。</p>
+      <button v-for="item in records" :key="item.scope + item.index" class="record" @click="openRecord(item)">
+        <component :is="icons[item.scope]" :size="18" />
+        <span
+          ><small>{{ item.row.对象 || '世界' }}</small
+          ><strong>{{ item.row.名称 }}</strong></span
+        >
+        <ChevronRight :size="17" />
+      </button>
+    </div>
+    <template v-else>
+      <fieldset :disabled="locked">
+        <template v-if="!preview">
+          <div class="caption">生效范围</div>
+          <div class="options" role="group" aria-label="生效范围">
+            <button
+              v-for="key in scopes"
+              :key="key"
+              :aria-pressed="form.scope === key"
+              @click="
+                form.scope = key;
+                clearError();
+              "
             >
-              <div class="row-inputs-grid">
-                <input
-                  v-if="group.scoped"
-                  v-model="row.对象"
-                  class="dossier-input scope-input"
-                  type="text"
-                  :placeholder="group.scopePlaceholder"
-                  :aria-label="`${group.title}生效范围`"
-                />
-                <input
-                  v-model="row.名称"
-                  class="dossier-input name-input"
-                  type="text"
-                  placeholder="规则名称"
-                  :aria-label="`${group.title}规则名称`"
-                />
-                <textarea
-                  v-model="row.内容"
-                  class="dossier-textarea content-input"
-                  rows="2"
-                  placeholder="规则内容（具体社会后果或物理变化）"
-                  :aria-label="`${group.title}规则内容`"
-                ></textarea>
-              </div>
-
-              <div class="row-action-side">
-                <span v-if="row._ai" class="ai-badge">AI</span>
-                <button
-                  class="remove-row-btn"
-                  type="button"
-                  :aria-label="`删除${group.title}第 ${index + 1} 条`"
-                  @click="$emit('removeRuleRow', group.key, index)"
-                >
-                  <Trash2 :size="14" />
-                </button>
-              </div>
+              <component :is="icons[key]" :size="16" />{{ key.slice(0, 2) }}
+            </button>
+          </div>
+          <template v-if="form.scope !== '世界规则'">
+            <input
+              v-model="form.targets[form.scope]"
+              class="scope-input"
+              :aria-label="targetLabel"
+              :placeholder="targetLabel"
+            />
+            <div class="suggestions">
+              <button
+                v-for="name in suggestions"
+                :key="name"
+                :aria-pressed="target === name"
+                @click="
+                  form.targets[form.scope] = name;
+                  clearError();
+                "
+              >
+                {{ name }}
+              </button>
+            </div>
+          </template>
+        </template>
+        <template v-if="mode === 'AI 起草' && !preview">
+          <label class="caption" for="idea">想改变什么？<small>可留空</small></label>
+          <textarea id="idea" v-model="hint" rows="2" placeholder="例如，让老照片里的人能听见我说话。" />
+          <div class="caption">生成条数</div>
+          <div class="quantity">
+            <div class="options">
+              <button v-for="n in [1, 3, 5]" :key="n" :aria-pressed="count === n" @click="count = n">{{ n }} 条</button>
+            </div>
+            <div class="stepper">
+              <button aria-label="减少一条" :disabled="count <= 1" @click="count--"><Minus :size="16" /></button>
+              <output aria-label="生成条数">{{ count }}</output>
+              <button aria-label="增加一条" :disabled="count >= maxCount" @click="count++"><Plus :size="16" /></button>
             </div>
           </div>
-        </section>
-      </div>
-
-      <!-- 底部操作与错误反馈 -->
-      <footer class="modal-footer">
-        <p v-if="editorError" class="footer-error-alert">{{ editorError }}</p>
-        <div class="footer-actions">
-          <button class="btn ghost-btn" type="button" :disabled="busy" @click="$emit('close')">取消</button>
-          <button class="btn primary-btn" type="button" :disabled="busy || anyAiBusy" @click="$emit('confirmRules')">
-            <Stamp :size="15" />
-            <span>{{ busy ? '写入中…' : '签发并写入' }}</span>
+        </template>
+        <template v-else>
+          <div v-if="preview" class="summary">
+            <span
+              >{{ preview.request.scope
+              }}<strong v-if="preview.request.target"> · {{ preview.request.target }}</strong></span
+            >
+            <button class="link" @click="generate(preview.request)">
+              <RefreshCw :size="14" />{{ preview.rows.length === 1 ? '换一条' : '换一批' }}
+            </button>
+          </div>
+          <div v-if="preview && rows.length > 1" class="summary">
+            已选 {{ selected.length }} / {{ rows.length }} 条
+            <button class="link" @click="toggleAll">{{ allChecked ? '全不选' : '全选' }}</button>
+          </div>
+          <div v-for="(row, i) of rows" :key="i" class="entry" :class="{ unselected: !row.checked }">
+            <div class="line">
+              <label v-if="preview" class="tick"
+                ><input v-model="row.checked" type="checkbox" :aria-label="'选中第 ' + (i + 1) + ' 条'"
+              /></label>
+              <input v-model="row.名称" class="name-input" :aria-label="'规则名称 ' + (i + 1)" placeholder="规则名称" />
+              <button
+                v-if="!preview && !editing && rows.length > 1"
+                class="square"
+                :aria-label="'移除第 ' + (i + 1) + ' 条'"
+                @click="
+                  rows.splice(i, 1);
+                  clearError();
+                "
+              >
+                <X :size="17" />
+              </button>
+            </div>
+            <textarea
+              v-model="row.内容"
+              rows="2"
+              class="content-input"
+              :aria-label="'规则内容 ' + (i + 1)"
+              placeholder="写下生效后会发生什么"
+            />
+          </div>
+          <button
+            v-if="mode === '自己写'"
+            class="link"
+            @click="
+              manual.push(blank());
+              clearError();
+            "
+          >
+            <Plus :size="16" />再加一条
           </button>
+        </template>
+      </fieldset>
+      <p v-if="saveError || error" class="error" role="alert">{{ saveError || error }}</p>
+      <div v-if="generating" class="actions">
+        <span role="status">正在起草 {{ count }} 条规则…</span><button class="link" @click="stop">停止</button>
+      </div>
+      <template v-else-if="mode === 'AI 起草' && !preview">
+        <button class="primary" @click="generate({ scope: form.scope, target, count, hint: hint.trim() })">
+          <Sparkles :size="17" />生成 {{ count }} 条规则
+        </button>
+        <button
+          v-if="batch"
+          class="link centered"
+          @click="
+            previewing = true;
+            clearError();
+          "
+        >
+          查看上次草稿
+        </button>
+      </template>
+      <template v-else-if="confirmDelete && editing">
+        <p>删除「{{ editing.row.名称 }}」？</p>
+        <div class="actions">
+          <button class="link" :disabled="busy" @click="confirmDelete = false">取消</button
+          ><button class="danger" :disabled="busy" @click="save(true)">确认删除</button>
         </div>
-      </footer>
-    </section>
-  </div>
+      </template>
+      <div v-else class="actions">
+        <button
+          v-if="editing"
+          class="danger"
+          :disabled="busy"
+          @click="
+            confirmDelete = true;
+            clearError();
+          "
+        >
+          <Trash2 :size="16" />删除
+        </button>
+        <button class="primary" :disabled="busy || !selected.length" @click="save(false)">
+          <Check :size="18" />{{
+            busy
+              ? '保存中…'
+              : editing
+                ? '保存修改'
+                : preview
+                  ? '保存选中 ' + selected.length + ' 条'
+                  : '保存 ' + rows.length + ' 条规则'
+          }}
+        </button>
+      </div>
+    </template>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue';
-import { Plus, Sparkles, Stamp, Trash2, WandSparkles, X } from '@lucide/vue';
+import { computed, ref, onBeforeUnmount } from 'vue';
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Globe,
+  MapPin,
+  Minus,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  UserRound,
+  X,
+} from '@lucide/vue';
+import type { Schema } from '../../../schema';
+import { draftRules, maxCount, type Rule, type RuleBook, type Scope, type Request } from '../rule-drafts';
 
-type RuleGroupKey = '世界规则' | '区域规则' | '个人规则';
-type RuleRowDraft = { 对象: string; 名称: string; 内容: string; _ai?: boolean };
-type RuleEditorState = Record<RuleGroupKey, RuleRowDraft[]>;
-type AiSystemDraft = { 主题: string; 说明: string; 对象: string };
+const props = defineProps<{ data: Schema; existing: RuleBook; busy: boolean; saveError: string }>();
+const emit = defineEmits<{ close: []; clearError: []; confirm: [drafts: RuleBook]; navigate: [] }>();
+const scopes = ['世界规则', '区域规则', '个人规则'] as const;
+const icons = { 世界规则: Globe, 区域规则: MapPin, 个人规则: UserRound };
+const modes = ['AI 起草', '自己写', '已有规则'] as const;
+type Mode = (typeof modes)[number];
+type Entry = Rule & { checked: boolean };
+type Existing = { scope: Scope; index: number; row: RuleBook[Scope][number] };
+const mode = ref<Mode>('AI 起草');
+const error = ref('');
+const generating = ref(false);
+const locked = computed(() => props.busy || generating.value);
+const hint = ref('');
+const count = ref(1);
+const batch = ref<{ request: Request; rows: Entry[] }>();
+const previewing = ref(false);
+const preview = computed(() => (previewing.value ? batch.value : undefined));
+const blank = (): Entry => ({ 名称: '', 内容: '', checked: true });
+const manual = ref([blank()]);
+const records = computed(() =>
+  scopes.flatMap(scope => props.existing[scope].map((row, index) => ({ scope, row, index }))),
+);
+const editing = ref<Existing>();
+const revision = ref(blank());
+const confirmDelete = ref(false);
+const rows = computed(() => preview.value?.rows ?? (editing.value ? [revision.value] : manual.value));
+const selected = computed(() => rows.value.filter(row => row.checked));
+const allChecked = computed(() => selected.value.length === rows.value.length);
 
-const props = defineProps<{
-  ruleEditorState: RuleEditorState;
-  aiBusy: Record<RuleGroupKey, boolean>;
-  aiHint: string;
-  aiDraft: Record<RuleGroupKey, AiSystemDraft>;
-  editorError: string;
-  busy: boolean;
-}>();
-
-defineEmits<{
-  (e: 'close'): void;
-  (e: 'update:aiHint', value: string): void;
-  (e: 'suggestRules', groupKey: RuleGroupKey): void;
-  (e: 'addRuleRow', groupKey: RuleGroupKey): void;
-  (e: 'removeRuleRow', groupKey: RuleGroupKey, index: number): void;
-  (e: 'confirmRules'): void;
-}>();
-
-const editorGroups: Array<{
-  key: RuleGroupKey;
-  title: string;
-  scoped: boolean;
-  scopePlaceholder: string;
-}> = [
-  { key: '世界规则', title: '世界级规则', scoped: false, scopePlaceholder: '' },
-  { key: '区域规则', title: '区域级规则', scoped: true, scopePlaceholder: '区域名（如：东港旧书店）' },
-  { key: '个人规则', title: '个人级规则', scoped: true, scopePlaceholder: '对象名（如：沈青梧）' },
-];
-
-const anyAiBusy = computed(() => Object.values(props.aiBusy).some(Boolean));
-
-const modalCard = ref<HTMLElement | null>(null);
-
-function fitLongTextareasOnOpen() {
-  modalCard.value?.querySelectorAll<HTMLTextAreaElement>('textarea').forEach(textarea => {
-    textarea.style.height = 'auto';
-    textarea.style.height = `${textarea.scrollHeight}px`;
-  });
+function choices(scope: Scope) {
+  if (scope === '世界规则') return [];
+  const place = props.data.当前场景.地点;
+  const hero = props.data.主角;
+  const names =
+    scope === '区域规则'
+      ? [place.三级地点, place.二级区域, place.一级区域]
+      : [hero.启用 ? hero.基础信息.姓名 : '', ...Object.keys(props.data.NPC序列)];
+  return [...new Set([...names, ...props.existing[scope].map(x => x.对象)].filter(name => name && name !== '待生成'))];
 }
 
-onMounted(async () => {
-  await nextTick();
-  fitLongTextareasOnOpen();
-});
+function newForm(scope: Scope = '世界规则', name = '') {
+  const targets = { 世界规则: '', 区域规则: choices('区域规则')[0] ?? '', 个人规则: choices('个人规则')[0] ?? '' };
+  if (name) targets[scope] = name;
+  return { scope, targets };
+}
+// 各入口分开保留草稿，切换到已有规则时不改变待生成的对象。
+const forms = ref({ 'AI 起草': newForm(), 自己写: newForm(), 已有规则: newForm() });
+const form = computed(() => forms.value[mode.value]);
+const target = computed(() => form.value.targets[form.value.scope].trim());
+const targetLabel = computed(() => (form.value.scope === '区域规则' ? '输入区域名' : '输入人名或物品名'));
+const suggestions = computed(() => choices(form.value.scope).slice(0, 6));
+
+function clearError() {
+  error.value = '';
+  if (props.saveError) emit('clearError');
+}
+function toggleAll() {
+  const checked = !allChecked.value;
+  for (const row of rows.value) row.checked = checked;
+  clearError();
+}
+function switchMode(tab: Mode) {
+  mode.value = tab;
+  clearError();
+}
+function openRecord(item: Existing) {
+  forms.value.已有规则 = newForm(item.scope, item.row.对象);
+  editing.value = item;
+  revision.value = { ...item.row, checked: true };
+  emit('navigate');
+}
+function back() {
+  clearError();
+  editing.value = undefined;
+  confirmDelete.value = false;
+  previewing.value = false;
+  emit('navigate');
+}
+
+let controller: AbortController | undefined;
+function stop() {
+  controller?.abort();
+}
+onBeforeUnmount(stop);
+function validTarget() {
+  if (form.value.scope !== '世界规则' && !target.value) error.value = '请' + targetLabel.value + '。';
+  else if (/[/~.]/.test(target.value)) error.value = '生效对象的名称不能含有 / ~ . 字符。';
+  return !error.value;
+}
+async function generate(request: Request) {
+  if (locked.value) return;
+  clearError();
+  if (!preview.value && !validTarget()) return;
+  controller = new AbortController();
+  const { signal } = controller;
+  generating.value = true;
+  try {
+    const next = await draftRules(props.data, request, props.existing, preview.value?.rows ?? [], signal);
+    if (signal.aborted) return;
+    emit('navigate');
+    batch.value = { request, rows: next.map(row => ({ ...row, checked: true })) };
+    previewing.value = true;
+  } catch (reason) {
+    if (!signal.aborted) error.value = reason instanceof Error ? reason.message : '起草出错，请重试。';
+  } finally {
+    generating.value = false;
+    controller = undefined;
+  }
+}
+
+function save(remove: boolean) {
+  if (locked.value) return;
+  clearError();
+  const copy: RuleBook = {
+    世界规则: [...props.existing.世界规则],
+    区域规则: [...props.existing.区域规则],
+    个人规则: [...props.existing.个人规则],
+  };
+  if (editing.value) copy[editing.value.scope].splice(editing.value.index, 1);
+  if (!remove) {
+    if (!preview.value && !validTarget()) return;
+    const scope = preview.value?.request.scope ?? form.value.scope;
+    const 对象 = preview.value?.request.target ?? target.value;
+    for (const row of selected.value) {
+      const 名称 = row.名称.trim(),
+        内容 = row.内容.trim();
+      if (!名称 || !内容) {
+        error.value = `请补全第 ${rows.value.indexOf(row) + 1} 条规则的名称和内容。`;
+        return;
+      }
+      copy[scope].push({ 对象, 名称, 内容 });
+    }
+  }
+  emit('confirm', copy);
+}
 </script>
 
 <style scoped>
-.rule-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(20, 18, 15, 0.48);
-  backdrop-filter: blur(4px);
+.editor {
+  padding: 0 var(--pad) var(--pad);
+  max-width: 620px;
+  margin: auto;
+}
+header,
+.summary,
+.line,
+.quantity,
+.actions,
+button,
+.stepper,
+.tick {
   display: flex;
   align-items: center;
+}
+header {
+  min-height: 54px;
+  margin-inline: -9px;
+}
+h2 {
+  margin: 0 auto 0 9px;
+  font: 700 19px/1.3 var(--book);
+}
+button {
+  min-height: 40px;
+  gap: 5px;
   justify-content: center;
-  z-index: 1000;
-  padding: 16px;
+  border-radius: 7px;
+  touch-action: manipulation;
 }
-
-.rule-modal-card {
-  width: min(640px, 100%);
-  max-height: min(840px, calc(100vh - 32px));
-  max-height: min(840px, calc(100dvh - 32px));
-  display: flex;
-  flex-direction: column;
-  background: var(--paper-elevated);
-  border: 1px solid var(--brass-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
+button:not(:disabled):active {
+  background: var(--tint);
+  color: var(--accent);
 }
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  background: var(--paper-subtle);
-  border-bottom: 1px solid var(--border-hairline);
+button:disabled {
+  cursor: default;
 }
-
-.modal-kicker {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--brass);
-  letter-spacing: 0.08em;
+.square {
+  width: 40px;
+  flex: none;
+  color: var(--muted);
 }
-
-.modal-title {
-  margin: 1px 0 0;
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--ink-heading);
+nav,
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-
-.close-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  background: transparent;
+nav {
+  border-bottom: 1px solid var(--rule);
+  margin-inline: calc(-1 * var(--pad));
+  padding-inline: 6px;
+}
+nav button {
+  min-height: 43px;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 3px;
+}
+nav button[aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: inset 0 -2px var(--accent);
+}
+small {
+  font: 400 12px/1.5 sans-serif;
+  color: var(--muted);
+}
+fieldset {
   border: none;
-  color: var(--ink-muted);
-  border-radius: var(--radius-sm);
-  transition: all 0.15s ease;
-}
-
-.close-btn:hover {
-  background: var(--paper-base);
-  color: var(--ink-heading);
-}
-
-.modal-lead {
   margin: 0;
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  line-height: 1.45;
+  padding: 0 0 14px;
+  min-inline-size: 0;
 }
-
-.ai-hint-box {
+.caption {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hint-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--cinnabar);
-}
-
-.modal-body-scroll {
-  min-height: 0;
-  flex: 1 1 auto;
-  padding: 10px 16px 14px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.rule-group-card {
-  background: var(--paper-base);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-}
-
-.group-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.group-title-wrap {
-  display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
+  font-size: 13px;
+  font-weight: bold;
+  margin: 14px 0 6px;
 }
-
-.group-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink-heading);
+.options {
+  gap: 5px;
 }
-
-.group-count-badge {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: var(--radius-pill);
-  background: var(--brass-soft);
-  color: var(--brass);
-  font-weight: 600;
+.options button,
+.stepper,
+.suggestions button {
+  background: var(--field);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
 }
-
-.group-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.rule-tool-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  font-weight: 600;
-  transition: all 0.15s ease;
-}
-
-.ai-tamper-btn {
+.options button[aria-pressed='true'],
+.suggestions button[aria-pressed='true'] {
+  color: var(--accent);
   background: var(--cinnabar-soft);
-  border: 1px solid var(--cinnabar);
-  color: var(--cinnabar);
-}
-
-.ai-tamper-btn:hover:not(:disabled) {
-  background: var(--cinnabar);
-  color: #fff;
-}
-
-.add-btn {
-  background: var(--paper-elevated);
-  border: 1px solid var(--border-subtle);
-  color: var(--ink-body);
-}
-
-.add-btn:hover {
-  border-color: var(--brass-border);
-  background: var(--paper-subtle);
-}
-
-.ai-draft-banner {
-  padding: 6px 10px;
-  background: var(--brass-soft);
-  border: 1px solid var(--brass-border);
-  border-radius: var(--radius-sm);
-  margin-bottom: 8px;
-}
-
-.draft-tag {
-  display: inline-block;
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--brass);
-  margin-right: 6px;
-}
-
-.draft-theme {
-  font-size: 12px;
-  color: var(--ink-heading);
-}
-
-.draft-desc,
-.draft-scope {
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: var(--ink-muted);
-}
-
-.group-empty-notice {
-  margin: 4px 0;
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  text-align: center;
-  padding: 8px;
-}
-
-.rule-rows-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.rule-row-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 6px 8px;
-  background: var(--paper-elevated);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
-}
-
-.row-inputs-grid {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.dossier-input,
-.dossier-textarea {
-  width: 100%;
-  background: var(--paper-base);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
-  padding: 5px 8px;
-  font-size: 12px;
-  color: var(--ink-body);
-}
-
-.dossier-input:focus,
-.dossier-textarea:focus {
-  outline: none;
-  border-color: var(--brass);
-  box-shadow: 0 0 0 1px var(--brass-soft);
-}
-
-.dossier-textarea {
-  resize: vertical;
-  line-height: 1.4;
-}
-
-.ai-hint-input {
-  min-height: 66px;
-}
-
-.row-action-side {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.ai-badge {
-  font-size: 9px;
-  padding: 1px 4px;
-  background: var(--cinnabar-soft);
-  color: var(--cinnabar);
-  border-radius: 3px;
+  border-color: var(--accent);
   font-weight: 700;
 }
-
-.remove-row-btn {
+input:not([type='checkbox']),
+textarea {
+  display: block;
+  border-radius: 7px;
+  border: 1px solid var(--rule);
+  background: var(--field);
+  padding: 9px 10px;
+  width: 100%;
+  font-size: 15px;
+  line-height: 1.5;
+}
+textarea {
+  resize: vertical;
+  field-sizing: content;
+  min-height: 70px;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 0.88;
+}
+.scope-input {
+  margin: 8px 0 0;
+}
+.suggestions {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  background: transparent;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.suggestions button {
+  min-height: 34px;
+  font-size: 13px;
+  padding: 2px 8px;
+}
+.quantity,
+.actions,
+.summary {
+  justify-content: space-between;
+  gap: 10px;
+}
+.quantity .options,
+.primary {
+  flex: 1;
+}
+.quantity button {
+  font-size: 13px;
+  gap: 0;
+}
+.stepper {
+  font-variant-numeric: tabular-nums;
+}
+.stepper button {
+  width: 37px;
+  min-height: 38px;
+}
+.stepper output {
+  text-align: center;
+  min-width: 26px;
+  font-weight: bold;
+}
+.link,
+.danger {
+  color: var(--accent);
+  font-size: 14px;
+}
+.centered {
+  margin: 6px auto 0;
+}
+.danger {
+  color: var(--error);
+  padding: 0 7px;
+}
+.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  width: 100%;
+  min-height: 46px;
+  font-weight: 700;
+  font-size: 15px;
+  gap: 7px;
+}
+.summary {
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 13px;
+}
+.summary .link {
+  flex: none;
+}
+.entry {
+  margin: 12px 0 0;
+}
+.line {
+  margin-bottom: 6px;
+}
+.name-input {
+  font-weight: 700;
+}
+.tick {
+  justify-content: flex-start;
+  min-width: 36px;
+  min-height: 42px;
+  cursor: pointer;
+}
+.tick input {
+  width: 20px;
+  height: 20px;
+  margin: 0 5px;
+}
+.unselected :is(.name-input, .content-input) {
+  color: var(--muted);
+  background: var(--tint);
+}
+.record {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: 0;
+  border-bottom: 1px solid var(--rule);
+  padding: 10px 3px;
+  gap: 12px;
+  color: var(--muted);
+}
+.record span {
+  flex: 1;
+}
+.record strong {
+  display: block;
+  font-size: 15px;
+  color: var(--text);
+}
+.record:last-child {
   border: none;
-  color: var(--ink-muted);
-  border-radius: 3px;
-  transition: all 0.15s ease;
 }
-
-.remove-row-btn:hover {
-  background: var(--cinnabar-soft);
-  color: var(--cinnabar);
+.error {
+  color: var(--error);
+  margin: 0 0 10px;
 }
-
-.modal-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 16px;
-  background: var(--paper-subtle);
-  border-top: 1px solid var(--border-hairline);
-}
-
-.footer-error-alert {
-  margin: 0;
-  padding: 4px 8px;
-  background: oklch(0.5 0.18 25 / 0.12);
-  color: oklch(0.5 0.2 25);
-  border-radius: var(--radius-sm);
-  font-size: 11.5px;
-}
-
-.footer-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 14px;
-  border-radius: var(--radius-pill);
-  font-size: 12.5px;
-  font-weight: 600;
-  transition: all 0.15s ease;
-}
-
-.ghost-btn {
-  background: transparent;
-  border: 1px solid var(--border-subtle);
-  color: var(--ink-muted);
-}
-
-.ghost-btn:hover {
-  background: var(--paper-base);
-  color: var(--ink-heading);
-}
-
-.primary-btn {
-  background: var(--cinnabar);
-  border: 1px solid var(--cinnabar-hover);
-  color: #fff;
-  box-shadow: 0 1px 6px var(--cinnabar-glow);
-}
-
-.primary-btn:hover:not(:disabled) {
-  background: var(--cinnabar-hover);
-}
-
-.primary-btn:disabled {
-  opacity: 0.5;
-}
-
-@media (max-width: 720px) {
-  .rule-modal-backdrop {
-    padding: 8px 4px;
+@media (max-width: 275px) {
+  .quantity {
+    flex-wrap: wrap;
   }
-
-  .rule-modal-card {
-    width: 100%;
-    max-height: calc(100vh - 16px);
-    max-height: calc(100dvh - 16px);
+  .quantity .options {
+    min-width: 118px;
   }
-}
-
-@media (max-width: 520px) {
-  .rule-modal-backdrop {
-    padding-inline: 2px;
+  .options button {
+    gap: 2px;
+  }
+  nav button {
+    font-size: 12px;
   }
 }
 </style>

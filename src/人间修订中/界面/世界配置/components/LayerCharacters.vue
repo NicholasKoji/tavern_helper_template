@@ -1,5 +1,5 @@
 <template>
-  <section aria-label="人物设定" class="people" ref="top">
+  <section ref="top" aria-label="人物设定" class="people">
     <div v-show="!editing">
       <div v-show="!previewing" class="hero">
         <div class="field-heading">
@@ -116,11 +116,11 @@
               <input v-model.number="npc.好感度" type="range" min="0" max="100" step="1" />
             </label>
           </div>
-          <details>
+          <details v-if="npc">
             <summary><NotebookPen :size="16" />近况与心事</summary>
             <div class="pair">
-              <label class="form-item">当前状态<textarea v-model="person.当前状态" rows="2" /></label>
-              <label v-if="npc" class="form-item">当前想法<textarea v-model="npc.当前想法" rows="2" /></label>
+              <label class="form-item">当前状态<textarea v-model="npc.当前状态" rows="2" /></label>
+              <label class="form-item">当前想法<textarea v-model="npc.当前想法" rows="2" /></label>
             </div>
           </details>
           <details>
@@ -196,6 +196,7 @@ import {
   Trash2,
 } from '@lucide/vue';
 import { classifyPrivateStatusGender, sortPrivateStatusEntries } from '../../private-status';
+import { parseAge } from '../opening';
 import type {
   OpeningFormSnapshot,
   OpeningCharacterSnapshot,
@@ -274,6 +275,7 @@ const hasClothing = computed(() =>
 );
 const privateHint = computed(() => {
   if (npc.value && !npc.value.姓名.trim()) return '请先填写人物姓名。';
+  if (parseAge(person.value.年龄) < 18) return '仅为年龄明确的成年人物生成私密状态。';
   return classifyPrivateStatusGender(person.value.性别) === null ? '请先填写性别（女或男）。' : '';
 });
 function add() {
@@ -309,11 +311,7 @@ const PrivateStatusPanel = defineComponent({
       h('details', { class: 'appearance-panel private-status-panel' }, [
         h('summary', { class: 'appearance-summary private-status-summary' }, [
           h('span', { class: 'summary-title' }, [h(Eye, { size: 14 }), h('span', panelProps.title)]),
-          h(
-            'span',
-            { class: 'summary-status' },
-            entries.value.length ? `${entries.value.length} 个动态部位` : '初始为空',
-          ),
+          h('span', { class: 'summary-status' }, entries.value.length ? `${entries.value.length} 项` : '暂无记录'),
         ]),
         h('div', { class: 'private-status-body' }, [
           h('div', { class: 'private-status-actions' }, [
@@ -323,7 +321,7 @@ const PrivateStatusPanel = defineComponent({
                 class: ['private-status-btn', { 'is-busy': panelProps.isBusy }],
                 type: 'button',
                 disabled: panelProps.disabled || panelProps.isAnyAiBusy,
-                title: panelProps.disabledMessage || '只通过 AI 创建动态部位；结果需预览确认',
+                title: panelProps.disabledMessage || '提前生成并预览档案',
                 onClick: () => emit('generate'),
               },
               [h(Sparkles, { size: 13 }), h('span', panelProps.isBusy ? '生成中…' : 'AI 生成私密状态')],
@@ -343,7 +341,11 @@ const PrivateStatusPanel = defineComponent({
           ]),
           panelProps.disabledMessage
             ? h('p', { class: 'private-status-disabled-hint' }, panelProps.disabledMessage)
-            : h('p', { class: 'private-status-hint' }, '采用建议后可编辑已有部位的文字。'),
+            : h(
+                'p',
+                { class: 'private-status-hint' },
+                '可提前生成并编辑。开局时，AI 会补齐已确认成年的主角和在场人物的空项。',
+              ),
           entries.value.length
             ? h(
                 'div',

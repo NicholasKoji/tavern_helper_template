@@ -92,7 +92,7 @@ export function scenePrompt(snapshot: OpeningFormSnapshot, name: string, count: 
   const context = filledSnapshot({
     世界设定,
     主角: 主角.启用
-      ? { 姓名: name, 身份: 主角.身份与位置, 追求: 主角.追求, 当前状态: 主角.当前状态, 补充设定: 主角.补充设定 }
+      ? { 姓名: name, 身份: 主角.身份与位置, 追求: 主角.追求, 补充设定: 主角.补充设定 }
       : '没有主角，玩家在故事外',
     重要角色: cast,
     玩家指定: { 故事起始日期, 时间: 开局.时间, 地点: 开局.起始地点, 情境: 开局.初始情境 },

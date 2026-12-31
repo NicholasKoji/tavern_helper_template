@@ -135,6 +135,7 @@ import {
   buildOpeningUpdateVariable,
   filledSnapshot,
   normalizeOpeningMvuData,
+  parseAge,
   storyEditor,
   type ClothingSnapshot,
   type OpeningCharacterSnapshot,
@@ -311,7 +312,6 @@ function createDefaultForm(): StoryForm {
       性格主色: '',
       性格与声音: '',
       补充设定: '',
-      当前状态: '',
       穿着: createClothing(),
       私密状态: createPrivateStatus(),
     },
@@ -353,6 +353,7 @@ const starting = ref(false);
 const openingGenerating = ref(false);
 const openingStarted = ref(false);
 type PendingOpening = {
+  incompleteProfiles: number;
   chatId: string;
   openingId: string;
   beforeMessageIds: Set<number>;
@@ -470,10 +471,6 @@ function hydrateFromMvu() {
   form.故事起始日期.年 = draftDatePartFromStored(scene.日期.年);
   form.故事起始日期.月 = draftDatePartFromStored(scene.日期.月);
   form.故事起始日期.日 = draftDatePartFromStored(scene.日期.日);
-  const sceneSummary = trimValue(scene.摘要);
-  if (sceneSummary && sceneSummary !== '等待玩家完成开场签发') {
-    form.开局.初始情境 = sceneSummary;
-  }
   form.主角.启用 = protagonist.启用;
   form.主角.性别 = trimValue(protagonist.基础信息.性别, '');
   form.主角.年龄 = draftAgeFromStored(protagonist.基础信息.年龄);
@@ -486,7 +483,6 @@ function hydrateFromMvu() {
   form.主角.性格主色 = trimValue(protagonist.性格.主色调, '');
   form.主角.性格与声音 = trimValue(protagonist.性格.底色, '');
   form.主角.补充设定 = trimValue(protagonist.补充设定, '');
-  form.主角.当前状态 = trimValue(protagonist.当前状态);
   form.主角.穿着 = hydrateClothing(protagonist.穿着);
   form.主角.私密状态 = hydratePrivateStatus(protagonist.私密状态);
   if (editor.是否显现) form.现实编辑器.可修改范围 = [...form.现实编辑器.可修改范围];
@@ -539,7 +535,6 @@ function applyOpeningSnapshot(snapshot: OpeningFormSnapshot) {
   editingCharacter.value = false;
   worldSession.value++;
   Object.assign(form.主角, {
-    当前状态: '',
     ...snapshot.主角,
     外貌: { ...snapshot.主角.外貌 },
     穿着: { ...snapshot.主角.穿着 },
@@ -810,7 +805,12 @@ async function finishOpening(pending: PendingOpening) {
   });
   pendingOpening.value = undefined;
   openingStarted.value = true;
-  setStatus('开局已载入，向下滑动即可开始剧情。', 'success');
+  setStatus(
+    pending.incompleteProfiles
+      ? `开局已载入。${pending.incompleteProfiles} 人的私密状态未补齐，后续由 MVU 更新。`
+      : '开局已载入，向下滑动即可开始剧情。',
+    'success',
+  );
 }
 
 function setTheme(theme: ThemeId) {
@@ -1044,7 +1044,6 @@ type ProtagonistField =
   | '性格主色'
   | '性格与声音'
   | '补充设定'
-  | '当前状态'
   | '上装'
   | '下装'
   | '内衣'
@@ -1052,7 +1051,6 @@ type ProtagonistField =
   | '鞋子'
   | '配饰';
 const protagonistFieldNames: ProtagonistField[] = [
-  '当前状态',
   '性别',
   '年龄',
   '身高',
@@ -1369,7 +1367,7 @@ function buildCompositePrompt(
 }
 
 function buildProtagonistPrompt(fields: string[]): string {
-  return `【任务】\n根据酒馆当前人设与已确认访谈内容，生成一份可直接用于文字 RPG 的完整主角档案整理结果。结果先供玩家预览，不直接覆盖表单。\n\n【当前人设】\n${JSON.stringify(protagonistPromptContext().当前人设, null, 2)}\n\n【世界上下文与当前人物草稿】\n${JSON.stringify(protagonistPromptContext(), null, 2)}\n\n【必须覆盖的主角字段】\n${fields.map(field => `- ${field}`).join('\n')}\n\n【信息优先级】\n1. 玩家在当前页面手写的明确内容最高；这些非空字段不得被改写、扩写或替换。\n2. 人设说明中的明确事实其次；不得把没有依据的推测写成事实。\n3. 世界草稿用于推断能影响当前 RP 的身份、追求、处境与声音；故事起始日期只读取玩家填写值，不得自行生成。\n4. 没有依据的字段保持空白，不为了完整而编造。\n\n【输出约束】\n- 只返回上面列出的字段名，不返回姓名字段；姓名使用当前酒馆人设名称，不新增重复输入。\n- 可采用对象的键只能是这些字段名；没有依据的字段填空字符串，结合当地生活为主角构思合理的身份与位置。\n- 每个值都应是能执行的角色设定，不要只堆形容词；外貌四项分别写面容气质、身高、体型、身体特征。穿着字段分别填写上装、下装、内衣、袜子、鞋子、配饰。\n- 不要返回私密状态；私密状态只能通过专用按钮单独生成。\n- 只输出 JSON：结论、理由、可执行约束、可采用。`;
+  return `【任务】\n根据酒馆当前人设与已确认访谈内容，生成一份可直接用于文字 RPG 的完整主角档案整理结果。结果先供玩家预览，不直接覆盖表单。\n\n【当前人设】\n${JSON.stringify(protagonistPromptContext().当前人设, null, 2)}\n\n【世界上下文与当前人物草稿】\n${JSON.stringify(protagonistPromptContext(), null, 2)}\n\n【必须覆盖的主角字段】\n${fields.map(field => `- ${field}`).join('\n')}\n\n【信息优先级】\n1. 玩家在当前页面手写的明确内容最高；这些非空字段不得被改写、扩写或替换。\n2. 人设说明中的明确事实其次；不得把没有依据的推测写成事实。\n3. 世界草稿用于推断能影响当前 RP 的身份、追求、处境与声音；故事起始日期只读取玩家填写值，不得自行生成。\n4. 没有依据的字段保持空白，不为了完整而编造。\n\n【输出约束】\n- 只返回上面列出的字段名，不返回姓名字段；姓名使用当前酒馆人设名称，不新增重复输入。\n- 可采用对象的键只能是这些字段名；没有依据的字段填空字符串，结合当地生活为主角构思合理的身份与位置。\n- 每个值都应是能执行的角色设定，不要只堆形容词；外貌四项分别写面容气质、身高、体型、身体特征。穿着字段分别填写上装、下装、内衣、袜子、鞋子、配饰。\n- 不要返回私密状态；私密状态另行生成。\n- 只输出 JSON：结论、理由、可执行约束、可采用。`;
 }
 
 function buildBulkPrompt(layer: LayerId) {
@@ -1605,6 +1603,8 @@ async function requestPrivateStatusAi(target: string) {
     setStatus('主角已关闭，不能为关闭中的主角生成私密状态。', 'error');
     return;
   }
+  const age = info.owner === 'protagonist' ? form.主角.年龄 : form.重要角色[info.index].年龄;
+  if (parseAge(age) < 18) return setStatus('只为已确认成年的角色生成私密状态。', 'error');
   const expectedParts = privateStatusPartsForGender(info.gender);
   if (!expectedParts) {
     setStatus(`请先将“${info.label}”的性别明确填写为“女”或“男”，再生成私密状态。`, 'error');
@@ -1613,40 +1613,8 @@ async function requestPrivateStatusAi(target: string) {
   aiBusyKey.value = target;
   setStatus(`正在为“${info.label}”生成私密状态预览…`, 'working');
   const revision = contextRevision.value;
-  const currentStatus = filledSnapshot(info.status) ?? {};
-  const prompt = `【任务】
-请为“${info.label}”生成一份可供玩家预览的动态私密状态。只返回结构化 JSON，不要直接写入表单。
-
-【已确认上下文】
-${JSON.stringify(contextSnapshot(false), null, 2)}
-
-【当前已有私密状态】
-${JSON.stringify(currentStatus, null, 2)}
-
-【性别与标准部位】
-- 已确认性别：${info.gender}
-- 本次必须且只能返回：${expectedParts.join('、')}
-
-【输出要求】
-- 可采用对象必须只有一个“私密状态”键；私密状态必须使用上方列出的全部标准部位，不得缺项或增加其他部位。
-- 私密状态是面向玩家的全知身体档案，不受叙事视角、衣物遮挡、角色是否主动展示或现场观察角度限制；目标是提供直白、细腻、情色化且富有窥视感的高密度身体信息。
-- 每个部位必须同时给出“外观描述”和“当前状态”，每个字段分别使用二至四句、至少六十个汉字。
-- 外观描述记录衣物之下长期存在的身体本身，覆盖形状与比例、颜色与肤质、局部结构、个体辨识特征中的至少三类，不以照片、视线或可见范围为边界。
-- 当前状态必须写明衣物或外物之下的实际身体状态，并结合当前姿态造成的形变或牵拉、接触与受压或摩擦、温度与湿润程度、汗液或分泌物及残留痕迹等至少四类适用事实；衣物遮蔽只能占其中一个信息点。
-- 脸部、口部、手部与足部同样使用具有感官吸引力和情色张力的细腻身体描写，避免普通证件照式外貌摘要；整体使用直接身体词汇和具体感官事实，避免含蓄代称、纯医学报告式表达与空泛抒情。
-- 禁止使用“胸部”“阴部”“下体”“生殖器”“脚部”等概括键，也禁止返回“待记录”“未知”“普通”“正常”“无异常”“静息”“照片中未见”“不可见”“隐藏在衣物下”“未观察到”等低信息或回避性内容。
-- 已有部位只用于参考，玩家采用时已有非空字段不会被覆盖。
-- 不要返回穿着、外貌、当前状态或其他字段；结果必须先预览再采用。
-- 输出前逐项自检：键集合必须与上方标准部位逐字一致，每个标准部位的两个字段均达到长度与信息维度，当前状态明确穿透衣物记录身体本身；任一条件未满足时继续补全。
-- 只输出 JSON：结论、理由、可执行约束、可采用。`;
   try {
-    const parsed = (await requestStructuredJson(
-      suggestionPrompts(prompt),
-      `请只生成“${info.label}”的私密状态结构化预览。`,
-      `human-revision-private-status-${target}-${Date.now()}`,
-      () => privateStatusSuggestionSchema(expectedParts),
-    )) as PrivateStatusAiPayload;
-    const privateStatus = normalizePrivateStatusAiValue(parsed.可采用?.私密状态, expectedParts);
+    const { parsed, privateStatus } = await generatePrivateProfile(target, info, expectedParts, contextSnapshot(false));
     aiPreview.value = {
       target,
       title: `${info.label} · 私密状态 AI 预览`,
@@ -1668,6 +1636,51 @@ ${JSON.stringify(currentStatus, null, 2)}
   } finally {
     aiBusyKey.value = '';
   }
+}
+
+async function generatePrivateProfile(
+  target: string,
+  info: { label: string; gender: string; status: PrivateStatusDraft },
+  expectedParts: readonly string[],
+  context: Record<string, unknown>,
+) {
+  const currentStatus = filledSnapshot(info.status) ?? {};
+  const prompt = `【任务】
+请为“${info.label}”生成动态私密档案的指定部分。只返回结构化 JSON，不要直接写入表单。
+
+【已确认上下文】
+${JSON.stringify(context, null, 2)}
+
+【当前已有私密状态】
+${JSON.stringify(currentStatus, null, 2)}
+
+【性别与标准部位】
+- 已确认性别：${info.gender}
+- 本次必须且只能返回：${expectedParts.join('、')}
+
+【输出要求】
+- 可采用对象必须只有一个“私密状态”键；私密状态必须使用上方列出的全部标准部位，不得缺项或增加其他部位。
+- 私密状态是面向玩家的全知身体档案，不受叙事视角、衣物遮挡、角色是否主动展示或现场观察角度限制；目标是提供直白、细腻、情色化且富有窥视感的高密度身体信息。
+- 每个部位必须同时给出“外观描述”和“当前状态”，每个字段分别使用二至四句、至少六十个汉字。
+- 外观描述记录衣物之下长期存在的身体本身，覆盖形状与比例、颜色与肤质、局部结构、个体辨识特征中的至少三类，不以照片、视线或可见范围为边界。
+- 当前状态必须写明衣物或外物之下的实际身体状态，并结合当前姿态造成的形变或牵拉、接触与受压或摩擦、温度与湿润程度、汗液或分泌物及残留痕迹等至少四类适用事实；衣物遮蔽只能占其中一个信息点。
+- 脸部、口部、手部与足部同样使用具有感官吸引力和情色张力的细腻身体描写，避免普通证件照式外貌摘要；整体使用直接身体词汇和具体感官事实，避免含蓄代称、纯医学报告式表达与空泛抒情。
+- 禁止使用“胸部”“阴部”“下体”“生殖器”“脚部”等概括键，也禁止返回“待记录”“未知”“普通”“正常”“无异常”“静息”“照片中未见”“不可见”“隐藏在衣物下”“未观察到”等低信息或回避性内容。
+- 已有部位只用于参考，玩家采用时已有非空字段不会被覆盖。
+- 不要返回穿着、外貌、当前状态或其他字段。
+- 输出前逐项自检：键集合必须与上方标准部位逐字一致，每个标准部位的两个字段均达到长度与信息维度，当前状态明确穿透衣物记录身体本身；任一条件未满足时继续补全。
+- 只输出 JSON：结论、理由、可执行约束、可采用。`;
+  let privateStatus: PrivateStatusDraft = {};
+  const parsed = (await requestStructuredJson(
+    suggestionPrompts(prompt),
+    `请只生成“${info.label}”的私密状态结构化数据。`,
+    `human-revision-private-status-${target}-${Date.now()}`,
+    () => privateStatusSuggestionSchema(expectedParts),
+    value => {
+      privateStatus = normalizePrivateStatusAiValue((value as PrivateStatusAiPayload).可采用?.私密状态, expectedParts);
+    },
+  )) as PrivateStatusAiPayload;
+  return { parsed, privateStatus };
 }
 
 async function completeRemaining(requestLayer: LayerId) {
@@ -1767,7 +1780,10 @@ function applyPrivateStatusPreview(preview: AiPreview): void {
   const info = privateStatusTargetInfo(preview.target);
   const generated = preview.privateStatusValues ?? {};
   if (!info) return;
-  const targetStatus = info.status;
+  fillPrivateBlanks(info.status, generated);
+}
+
+function fillPrivateBlanks(targetStatus: PrivateStatusDraft, generated: PrivateStatusDraft) {
   Object.entries(generated).forEach(([part, detail]) => {
     const existing = targetStatus[part];
     if (!existing) {
@@ -2000,7 +2016,47 @@ async function generateOpeningDraft(action: OpeningAction, selected?: OpeningSce
   }
 }
 
+// 只补第一幕出场人物。串行调用酒馆生成，避免并发占用同一生成通道。
+async function completeOpeningProfiles(snapshot: OpeningFormSnapshot, chatId: string) {
+  const cast = [
+    ...(snapshot.主角.启用 ? [{ person: snapshot.主角, label: protagonistName.value || '主角' }] : []),
+    ...snapshot.重要角色.flatMap((person, index) =>
+      snapshot.开局.在场角色.includes(index) && person.姓名.trim() ? [{ person, label: person.姓名.trim() }] : [],
+    ),
+  ];
+  let incomplete = 0;
+  for (const { person, label } of cast) {
+    if (parseAge(person.年龄) < 18) continue;
+    const status = person.私密状态;
+    const missing = privateStatusPartsForGender(person.性别)?.filter(
+      part => !status[part]?.外观描述.trim() || !status[part]?.当前状态.trim(),
+    );
+    if (!missing?.length) continue;
+    assertOpeningChat(chatId);
+    setStatus(`正在补齐“${label}”的私密状态…`, 'working');
+    const { 私密状态: _private, ...profile } = person;
+    try {
+      const { privateStatus } = await generatePrivateProfile(
+        'opening',
+        { label, gender: person.性别, status },
+        missing,
+        { 人物: profile, 第一幕: openingPreview.value, 地点: snapshot.开局.起始地点, 时间: snapshot.开局.时间 },
+      );
+      fillPrivateBlanks(status, privateStatus);
+    } catch (error) {
+      incomplete++;
+      console.warn('[人间修订中·世界配置] 私密档案等待后续 MVU 补齐', error);
+    }
+    assertOpeningChat(chatId);
+    if (openingPreviewStale.value) throw new Error('设定已变化，请重新生成第一幕。');
+  }
+  return incomplete;
+}
+
 async function publishOpening(snapshot: OpeningFormSnapshot, chatId: string) {
+  const incompleteProfiles = await completeOpeningProfiles(snapshot, chatId);
+  assertOpeningChat(chatId);
+  setStatus('正在保存设定并载入开局…', 'working');
   const oldData = normalizeOpeningMvuData(Mvu.getMvuData({ type: 'message', message_id: getCurrentMessageId() }));
   const updateVariable = buildOpeningUpdateVariable(snapshot, { protagonistName: protagonistName.value });
   const message = appendOpeningUpdateVariable(openingPreview.value, updateVariable);
@@ -2012,6 +2068,7 @@ async function publishOpening(snapshot: OpeningFormSnapshot, chatId: string) {
     if (!parsed?.stat_data) throw new Error('Mvu.parseMessage 未返回可持久化的 stat_data');
     assertOpeningChat(chatId);
     const pending: PendingOpening = {
+      incompleteProfiles,
       chatId,
       openingId,
       mutation,

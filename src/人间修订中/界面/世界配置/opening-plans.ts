@@ -93,11 +93,12 @@ export const openingFormSnapshotSchema = z
         性格主色: textField,
         性格与声音: textField,
         补充设定: textField,
-        当前状态: textField.optional(),
+        当前状态: textField.optional(), // 兼容旧方案，读取后丢弃
         穿着: clothingSchema,
         私密状态: privateStatusSchema,
       })
-      .strict(),
+      .strict()
+      .transform(({ 当前状态: _removed, ...protagonist }) => protagonist),
     重要角色: z.array(openingCharacterSchema).max(32),
     开局: z
       .object({

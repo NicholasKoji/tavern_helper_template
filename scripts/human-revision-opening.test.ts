@@ -13,6 +13,7 @@ import {
   buildOpeningState,
   buildOpeningUpdateVariable,
   normalizeOpeningMvuData,
+  parseAge,
   type OpeningFormSnapshot,
 } from '../src/人间修订中/界面/世界配置/opening';
 import {
@@ -42,6 +43,7 @@ import {
   parseOpeningPlan,
 } from '../src/人间修订中/界面/世界配置/opening-plans';
 
+import { privateStatusPartsForGender } from '../src/人间修订中/界面/private-status';
 import { reviseWorld } from '../src/人间修订中/界面/世界配置/world-building';
 import { castContext, parseCast, selectCast } from '../src/人间修订中/界面/世界配置/character-creation';
 
@@ -129,7 +131,8 @@ assert.match(sparseLore, /在场角色：林澈/);
 const sparseState = buildOpeningState(sparse) as any;
 assert.deepEqual(sparseState.当前场景.地点, { 一级区域: 'A / B', 二级区域: '东区·北侧', 三级地点: '房间 > 里间' });
 assert.deepEqual(sparseState.当前场景.时间, { 时: 0, 分: 5 });
-assert.equal(sparseState.当前场景.摘要, '');
+assert.ok(!('摘要' in sparseState.当前场景));
+assert.ok(!('最近反馈' in sparseState.现实编辑器));
 const plan = createOpeningPlan('开场回读', '', sparse, new Date('2026-01-01T00:00:00Z'));
 assert.equal(plan.schemaVersion, 5);
 assert.ok(!('叙事偏好' in snapshot));
@@ -270,12 +273,15 @@ assert.throws(() => parseCast({ ...castData, 同批关系: [{ 甲: '不存在', 
 const chosen = selectCast(batch, ['赵青', '黄浩']);
 const withCast = createOpeningPlan('旧街', '', {
   ...snapshot,
-  主角: { ...snapshot.主角, 启用: true, 当前状态: '刚回老街' },
+  主角: { ...snapshot.主角, 启用: true },
   重要角色: chosen,
 });
 const castState = buildOpeningState(parseOpeningPlanJson(serializeOpeningPlan(withCast)).表单快照) as any;
 assert.deepEqual(Object.keys(castState.NPC序列), ['赵青', '黄浩']);
-assert.equal(castState.主角.当前状态, '刚回老街');
+assert.ok(!('当前状态' in castState.主角));
+const legacyCast = structuredClone(withCast);
+Object.assign(legacyCast.表单快照.主角, { 当前状态: '刚回老街' });
+assert.ok(!('当前状态' in parseOpeningPlan(legacyCast).表单快照.主角));
 for (const npc of Object.values(castState.NPC序列) as any[]) {
   assert.equal(npc.基础信息.年龄, 34);
   assert.match(npc.基础信息.关系定位, /黄浩是赵青的徒弟/);
@@ -318,7 +324,6 @@ assert.deepEqual(buildOpeningState(resolved).当前场景, {
   日期: { 年: 1996, 月: 2, 日: 29 },
   时间: { 时: 0, 分: 5 },
   地点: { 一级区域: '南川市', 二级区域: '西街', 三级地点: '店里' },
-  摘要: sceneDraft.初始情境,
 });
 assert.match(buildChatLoreSpecs(resolved)[0].content, /在场角色：黄浩/);
 assert.throws(() => parseScenes({ 候选: [sceneDraft] }, partial, 3));
@@ -409,12 +414,15 @@ const oldData = {
   stat_data: {
     世界配置: { 世界观描述: '旧值' },
     当前场景: { 摘要: '旧摘要' },
-    主角: { 启用: false },
+    主角: { 启用: false, 当前状态: '旧状态' },
     NPC序列: {},
-    现实编辑器: { 状态: '待机', 生效规则: { 世界规则: { 旧规则: '旧值' } } },
+    现实编辑器: { 状态: '待机', 最近反馈: '旧反馈', 生效规则: { 世界规则: { 旧规则: '旧值' } } },
   },
 };
 const normalized = normalizeOpeningMvuData(oldData);
+assert.ok(!('摘要' in normalized.stat_data.当前场景));
+assert.ok(!('当前状态' in normalized.stat_data.主角));
+assert.ok(!('最近反馈' in normalized.stat_data.现实编辑器));
 const next = applyOpeningPatchToMvuData(normalized, finalMessage);
 assert.deepEqual(Object.keys(next.stat_data).sort(), ['NPC序列', '主角', '当前场景', '现实编辑器', '生效规则']);
 assert.deepEqual(next.stat_data, buildOpeningState(snapshot, { protagonistName: '玩家' }));
@@ -562,11 +570,16 @@ async function testOpeningRenderedUpdate() {
     worldConfigSource.indexOf('function setTheme('),
   );
   const confirm = worldConfigSource.slice(
-    worldConfigSource.indexOf('async function publishOpening('),
+    worldConfigSource.indexOf('async function completeOpeningProfiles('),
     worldConfigSource.indexOf('onMounted(() =>'),
+  );
+  const fillBlanks = worldConfigSource.slice(
+    worldConfigSource.indexOf('function fillPrivateBlanks('),
+    worldConfigSource.indexOf('function applyAiPreview('),
   );
   for (const scenario of [
     'unchanged',
+    'profile-error',
     'variables',
     'text',
     'save-update',
@@ -586,6 +599,19 @@ async function testOpeningRenderedUpdate() {
     let sends = 0;
     const raw: any[] = [];
     let status = '';
+    const testSnapshot = structuredClone(resolved);
+    const [first, second] = privateStatusPartsForGender('男')!;
+    Object.assign(testSnapshot.主角, {
+      启用: true,
+      年龄: '28',
+      性别: '男',
+      私密状态: {
+        [first]: { 外观描述: '手填', 当前状态: '' },
+        [second]: { 外观描述: '已有外观', 当前状态: '已有状态' },
+      },
+    });
+    testSnapshot.重要角色[1].年龄 = ''; // 年龄未知，不推断
+    let profileCalls = 0;
     const parsed = { stat_data: buildOpeningState(snapshot), initialized_lorebooks: {} };
     const context = vm.createContext({
       console: { info() {}, error() {}, warn() {} },
@@ -601,7 +627,15 @@ async function testOpeningRenderedUpdate() {
       starting: { value: false },
       protagonistName: { value: '玩家' },
       sceneComplete,
-      resolvedOpeningSnapshot: () => resolved,
+      resolvedOpeningSnapshot: () => testSnapshot,
+      parseAge,
+      privateStatusPartsForGender,
+      generatePrivateProfile: async (_target: string, _info: unknown, parts: string[]) => {
+        profileCalls++;
+        assert.deepEqual(Array.from(parts), [first]);
+        if (scenario === 'profile-error') throw new Error('simulated generation failure');
+        return { privateStatus: { [first]: { 外观描述: '生成', 当前状态: '补齐' } } };
+      },
       normalizeOpeningMvuData,
       getCurrentMessageId: () => 0,
       // 酒馆助手在存在 swipe_info 时，把当前版本的整条信息当作 extra 返回。
@@ -631,7 +665,7 @@ async function testOpeningRenderedUpdate() {
         if (scenario === 'write-error') throw new Error('simulated message write failure');
         const message = structuredClone({ ...incoming[0], message_id: 1 });
         if (scenario === 'variables') {
-          message.data.stat_data.当前场景.摘要 = '变量更新后的场景';
+          message.data.stat_data.当前场景.时间.分 = 17;
           message.data.initialized_lorebooks = { 新聊天世界书: ['已初始化'] };
         }
         if (scenario === 'text') message.message = '测试开场正文\n<UpdateVariable>更新后的补丁</UpdateVariable>';
@@ -650,12 +684,12 @@ async function testOpeningRenderedUpdate() {
           if (scenario === 'save-error' && !recover) throw new Error('simulated save failure');
           saved = true;
           if (scenario === 'save-update' && messages[0]?.message_id === 1) {
-            messages[0].data.stat_data.当前场景.摘要 = '保存期间完成变量更新';
+            messages[0].data.stat_data.当前场景.时间.分 = 18;
           }
         },
       },
     });
-    const source = ts.transpileModule(`${helpers}\n${confirm}`, {
+    const source = ts.transpileModule(`${helpers}\n${fillBlanks}\n${confirm}`, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     }).outputText;
     vm.runInContext(source, context);
@@ -673,13 +707,17 @@ async function testOpeningRenderedUpdate() {
       assert.equal(rollbackCount, 0);
       assert.equal(messages.length, 2);
     }
+    assert.equal(profileCalls, 1);
+    assert.equal(testSnapshot.主角.私密状态[first].外观描述, '手填');
+    assert.equal(testSnapshot.主角.私密状态[first].当前状态, scenario === 'profile-error' ? '' : '补齐');
+    if (scenario === 'profile-error') assert.match(status, /未补齐/);
     assert.equal(context.starting.value, false);
     assert.equal(context.openingStarted.value, shouldSucceed);
     if (shouldSucceed) {
       assert.equal(saved, true);
       assert.match(status, /开局已载入/);
       assert.equal(messages[0].message_id, 1);
-      if (scenario === 'variables') assert.equal(messages[0].data.stat_data.当前场景.摘要, '变量更新后的场景');
+      if (scenario === 'variables') assert.equal(messages[0].data.stat_data.当前场景.时间.分, 17);
     } else {
       assert.match(status, /签发失败/);
       assert.ok(messages.every(message => message.message_id !== 1));

@@ -102,26 +102,14 @@ watch(
 </script>
 
 <style scoped>
-.modal-backdrop {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgb(20 17 13 / 48%);
-}
-
 .lore-modal {
   display: flex;
   flex-direction: column;
   width: min(760px, 100%);
-  max-height: min(840px, calc(100vh - 32px));
   overflow: hidden;
   background: var(--paper-elevated);
   border: 1px solid var(--brass-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
 }
 
 .modal-head,
@@ -330,14 +318,6 @@ watch(
 }
 
 @media (max-width: 560px) {
-  .modal-backdrop {
-    padding: 8px;
-  }
-
-  .lore-modal {
-    max-height: calc(100vh - 16px);
-  }
-
   .meta-grid {
     grid-template-columns: 1fr;
   }

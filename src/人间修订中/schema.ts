@@ -41,7 +41,6 @@ export const Schema = z.object({
             .prefault(null),
         })
         .prefault({}),
-      摘要: z.string().prefault('等待玩家完成开场签发'),
     })
     .prefault({}),
 
@@ -76,7 +75,6 @@ export const Schema = z.object({
         })
         .prefault({}),
       补充设定: z.string().prefault(''),
-      当前状态: z.string().prefault(''),
       穿着: z
         .object({
           上装: z.string().prefault(''),
@@ -169,7 +167,6 @@ export const Schema = z.object({
     .object({
       是否显现: z.boolean().prefault(false),
       状态: z.enum(['正常', '维护中', '待机']).prefault('待机'),
-      最近反馈: z.string().prefault(''),
     })
     .prefault({}),
 

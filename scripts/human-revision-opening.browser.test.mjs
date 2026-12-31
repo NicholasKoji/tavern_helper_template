@@ -11,6 +11,7 @@ import * as sass from 'sass';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve('src/人间修订中/界面/世界配置');
+const statusRoot = path.join(root, '..', '状态栏');
 const modules = {};
 let counter = 0;
 const styles = [];
@@ -38,13 +39,17 @@ function collect(filename) {
       }).outputText
     : source;
   for (const match of record.source.matchAll(/require\(["']([^"']+)["']\)/g)) {
-    const specifier = match[1];
-    if (['vue', 'pinia'].includes(specifier)) {
+    const specifier = match[1].replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    if (['vue', 'pinia', 'yaml'].includes(specifier)) {
       record.dependencies[specifier] = specifier;
       continue;
     }
     if (specifier.endsWith('?url')) {
       record.dependencies[specifier] = 'asset';
+      continue;
+    }
+    if (filename === path.join(statusRoot, 'App.vue') && specifier === './store') {
+      record.dependencies[specifier] = 'status-store';
       continue;
     }
     if (filename === path.join(root, 'App.vue') && specifier === './store') {
@@ -67,6 +72,13 @@ styles.unshift(
   fs.readFileSync(path.join(root, 'theme-tokens.css'), 'utf8'),
   fs.readFileSync(path.join(root, 'global.css'), 'utf8').replace(/@import[^;]+;/g, ''),
 );
+const openingStyleCount = styles.length;
+const statusEntry = collect(path.join(statusRoot, 'App.vue'));
+const statusStyles = [
+  styles[0],
+  fs.readFileSync(path.join(statusRoot, 'global.css'), 'utf8').replace(/@import[^;]+;/g, ''),
+  ...styles.splice(openingStyleCount),
+];
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
 page.setDefaultTimeout(5000);
@@ -80,16 +92,15 @@ await page.route('http://opening.test/**', route =>
 );
 await page.goto('http://opening.test/');
 await page.addScriptTag({ path: require.resolve('vue/dist/vue.global.js') });
-await page.addStyleTag({ content: styles.join('\n') });
+const openingCss = await page.addStyleTag({ content: styles.join('\n') });
 try {
   await page.evaluate(
-    ({ modules, entry }) => {
+    ({ modules, entry, statusEntry }) => {
       const state = Vue.ref({
         当前场景: {
           地点: { 一级区域: '', 二级区域: '', 三级地点: '' },
           日期: { 年: null, 月: null, 日: null },
           时间: { 时: null, 分: null },
-          摘要: '',
         },
         主角: {
           启用: true,
@@ -107,9 +118,17 @@ try {
       const cache = {};
       const mocks = {
         vue: Vue,
+        yaml: {}, // 此处只测档案展示，不执行世界书正文转换。
         pinia: { storeToRefs: value => value },
         asset: '',
         'mock-store': { useDataStore: () => ({ data: state }) },
+        'status-store': {
+          useDataStore: () => ({
+            get data() {
+              return state.value;
+            },
+          }),
+        },
       };
       function load(id) {
         if (id in mocks) return mocks[id];
@@ -186,10 +205,17 @@ try {
           await new Promise(resolve => {
             window.__resolveAi = resolve;
           });
+        if (options.generation_id.startsWith('human-revision-private-status-')) {
+          const parts = options.json_schema.value.properties.可采用.properties.私密状态.required;
+          const status = Object.fromEntries(
+            parts.map(part => [part, { 外观描述: '外观测试数据'.repeat(12), 当前状态: '状态测试数据'.repeat(12) }]),
+          );
+          return JSON.stringify({ 可采用: { 私密状态: status } });
+        }
         if (options.generation_id.startsWith('human-revision-scenes-')) {
           const prompt = options.ordered_prompts[0].content;
           const pick = prompt.includes('设计 3 个');
-          const names = prompt.includes('只能且必须让这些配角在场：林澈') ? ['林澈'] : [];
+          const names = window.__finalCast ?? (prompt.includes('只能且必须让这些配角在场：林澈') ? ['林澈'] : []);
           const base = {
             年: '1998',
             月: '5',
@@ -353,8 +379,34 @@ try {
       };
       const app = Vue.createApp(load(entry).default);
       app.mount('#app');
+      window.__mountStatus = () => {
+        window.getLastMessageId = () => 1;
+        window.generateRaw = async options => {
+          window.__requests.push(options);
+          const count = options.json_schema?.value.properties.规则列表?.minItems;
+          if (!count) throw new Error('没有指定条数');
+          return JSON.stringify({
+            规则列表: Array.from({ length: count }, (_, i) => ({ 名称: '规则' + (i + 1), 内容: '内容' + (i + 1) })),
+          });
+        };
+        app.unmount();
+        state.value = window.__messages[0].data.stat_data;
+        window.__status = state.value;
+        window.toastr = {
+          success() {},
+          error(text) {
+            throw new Error(text);
+          },
+        };
+        window.Mvu.parseMessage = async message => {
+          window.__changes = JSON.parse(message.match(/<JSONPatch>([\s\S]+?)<\/JSONPatch>/)[1]);
+          return { stat_data: state.value };
+        };
+        window.Mvu.replaceMvuData = async () => true;
+        Vue.createApp(load(statusEntry).default).mount('#app');
+      };
     },
-    { modules, entry },
+    { modules, entry, statusEntry },
   );
   const button = name => page.getByRole('button', { name, exact: true });
   const visit = name => page.locator('nav').getByRole('button', { name, exact: true }).click();
@@ -662,7 +714,7 @@ try {
   assert.doesNotMatch(cast[1].关系定位, /周野/);
   assert.match(cast[2].关系定位, /尚未认识主角/);
   assert.equal(cast[0].穿着.上装, '白衬衫');
-  assert.equal(saved.plans[0].表单快照.主角.当前状态, '刚刚接手照相馆');
+  assert.ok(!('当前状态' in saved.plans[0].表单快照.主角));
   assert.ok(!('叙事偏好' in saved.plans[0].表单快照));
   assert.deepEqual(Object.values(saved.plans[0].表单快照.开局.起始地点), locations);
   assert.deepEqual(saved.plans[0].表单快照.开局.时间, { 时: '9', 分: '30' });
@@ -731,6 +783,7 @@ try {
   await page.evaluate(() => {
     window.__chatId = 'test';
     window.__hideMarker = true;
+    window.__finalCast = ['许舟', '方芸', '林澈'];
   });
   await button('直接开场').click();
   await button('重试保存').waitFor();
@@ -757,10 +810,159 @@ try {
     地点: { 一级区域: '临海市', 二级区域: '老厂区', 三级地点: '照相馆' },
     日期: { 年: 1998, 月: 5, 日: 7 },
     时间: { 时: 9, 分: 30 },
-    摘要: '宾客已经散去，有人在门边等车。',
   });
   assert.equal(await button('确认开局').count(), 0);
+  const data = written.messages[0].data.stat_data;
+  assert.ok(!('当前状态' in data.主角) && !('最近反馈' in data.现实编辑器));
+  assert.deepEqual(
+    [data.主角, ...Object.values(data.NPC序列)].map(p => Object.keys(p.私密状态).length),
+    [9, 2, 9, 0, 0],
+  );
+  assert.equal(
+    await page.evaluate(
+      () => window.__requests.filter(r => r.generation_id.startsWith('human-revision-private-status-')).length,
+    ),
+    3,
+  );
+  await openingCss.evaluate(node => node.remove());
+  await page.addStyleTag({ content: statusStyles.join('\n') });
+  await page.evaluate(() => window.__mountStatus());
+  const bar = page.locator('.status-shell');
+  await bar.waitFor();
+  const captureStatus = async key => {
+    if (process.env.STATUS_SCREENSHOT)
+      await bar.screenshot({ path: process.env.STATUS_SCREENSHOT.replace('.png', '-' + key + '.png') });
+  };
+  assert.doesNotMatch(await bar.innerText(), /摘要|最近反馈|主角状态/);
+  assert.match(await bar.innerText(), /还没有生效的规则/);
+  await button('收起状态栏').click();
+  assert.equal(await bar.locator('nav').isVisible(), false);
+  await button('展开状态栏').click();
+  await button('修改规则').click();
+  await captureStatus('composer');
+  await button('生成 1 条规则').click();
+  await button('保存选中 1 条').waitFor();
+  const firstRuleRequest = await page.evaluate(() => window.__requests.at(-1));
+  assert.equal(firstRuleRequest.json_schema.value.properties.规则列表.maxItems, 1);
+  assert.equal(await page.evaluate(() => window.__changes), undefined);
+  await button('返回').click();
+  await button('自己写').click();
+  await button('区域').click();
+  assert.equal(await page.locator('.scope-input').inputValue(), '照相馆');
+  await button('老厂区').click();
+  await page.locator('.name-input').fill('测试规则');
+  await page.locator('.content-input').fill('在厂区生效。');
+  await button('再加一条').click();
+  await button('移除第 2 条').click();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 288);
+  await button('保存 1 条规则').click();
+  await button('修改规则').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__changes.map(op => op.path)), [
+    '/生效规则/区域规则/老厂区',
+    '/生效规则/区域规则/老厂区/测试规则',
+  ]);
+  await page.evaluate(() => {
+    window.__status.生效规则 = {
+      世界规则: { 记忆显影: '在自然光下冲印的照片会留下拍摄者最清晰的一段记忆。' },
+      区域规则: { 老厂区: { 共用暗房: '这里的暗房对所有居民开放。' } },
+      个人规则: { 许舟: { 潮汐听觉: '能听见下一次潮水的声音。' } },
+    };
+  });
+  await button('修改规则').click();
+  await button('个人').click();
+  await button('许舟').click();
+  await page.locator('#idea').fill('听见海声');
+  await button('5 条').click();
+  await button('减少一条').click();
+  await button('生成 4 条规则').waitFor();
+  await button('增加一条').click();
+  await button('生成 5 条规则').waitFor();
+  await button('3 条').click();
+  await button('生成 3 条规则').click();
+  await button('全不选').click();
+  assert.ok(await button('保存选中 0 条').isDisabled());
+  await button('全选').click();
+  await page.getByLabel('选中第 2 条').click();
+  await page.locator('.content-input').nth(2).fill('改写');
+  await captureStatus('batch');
+  const multi = await page.evaluate(() => window.__requests.at(-1));
+  assert.equal(multi.user_input, '听见海声');
+  assert.equal(multi.json_schema.value.properties.规则列表.maxItems, 3);
+  assert.match(multi.ordered_prompts[0].content, /3 条个人规则.*许舟/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 288);
+  await button('保存选中 2 条').click();
+  await button('修改规则').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__changes), [
+    { op: 'insert', path: '/生效规则/个人规则/许舟/规则1', value: '内容1' },
+    { op: 'insert', path: '/生效规则/个人规则/许舟/规则3', value: '改写' },
+  ]);
+  await button('修改规则').click();
+  await bar.locator('nav button').last().click();
+  await captureStatus('existing');
+  await bar.locator('.record').filter({ hasText: '共用暗房' }).click();
+  await page.locator('.name-input').fill('临时暗房');
+  await button('保存修改').click();
+  await button('修改规则').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__changes.map(op => [op.op, op.path])), [
+    ['insert', '/生效规则/区域规则/老厂区/临时暗房'],
+    ['remove', '/生效规则/区域规则/老厂区/共用暗房'],
+  ]);
+  await button('修改规则').click();
+  await bar.locator('nav button').last().click();
+  await bar.locator('.record').first().click();
+  await button('删除').click();
+  await button('确认删除').click();
+  await button('修改规则').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__changes), [
+    { op: 'remove', path: '/生效规则/世界规则/记忆显影' },
+  ]);
+  await bar.locator('summary').first().click();
+  for (const width of [288, 320, 390, 760, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [label, key] of [
+      ['总览', 'overview'],
+      ['主角', 'hero'],
+      ['NPC', 'npc'],
+    ]) {
+      await bar.locator('.page-tabs button').filter({ hasText: label }).click();
+      if (width === 390) await captureStatus(key);
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        key + ' overflow at ' + width,
+      );
+    }
+    assert.equal(await bar.getByText('关系定位', { exact: true }).count(), 1);
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.getByLabel('切换 NPC').selectOption('方芸');
+  await button('外貌').click();
+  await bar.getByText('面容气质').waitFor();
+  await button('穿着').click();
+  await bar.getByText('白衬衫').waitFor();
+  await bar.locator('.profile-tabs button').last().click();
+  await page.setViewportSize({ width: 288, height: 900 });
+  const parts = bar.locator('.part-strip button');
+  assert.equal(await parts.count(), 9);
+  assert.equal(await parts.evaluateAll(nodes => new Set(nodes.map(n => n.offsetTop)).size), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 288);
+  await parts.nth(2).click();
+  assert.equal(await parts.nth(2).getAttribute('aria-pressed'), 'true');
+  await captureStatus('parts');
+  assert.equal(await bar.locator('dd').count(), 2);
+  await page.getByLabel('切换 NPC').selectOption('许舟');
+  await bar.locator('.profile-tabs button').last().click();
+  assert.equal(await parts.count(), 2);
+  await page.getByLabel('切换 NPC').selectOption('余雯');
+  await bar.locator('.profile-tabs button').last().click();
+  await bar.getByText('这一层还没有私密状态记录。').waitFor();
+  await page.getByLabel('切换主题').selectOption('astrolabe');
+  assert.equal(await bar.getAttribute('data-theme'), 'astrolabe');
+  await button('主角').click();
+  await captureStatus('night');
+  await bar.locator('.profile-tabs button').last().click();
+  assert.equal(await parts.count(), 9);
   assert.deepEqual(errors, []);
+  console.log('Status UI: PASS (opening profiles, rule patches, tabs, theme, NPC switch, 288–1280px)');
   console.log(
     'Opening UI: PASS (world, people, direct start, choices, custom, revision, locations, save/restore, four themes, 288–1280px)',
   );

@@ -65,7 +65,6 @@ export type OpeningFormSnapshot = {
     性格主色: string;
     性格与声音: string;
     补充设定: string;
-    当前状态?: string;
     穿着: ClothingSnapshot;
     私密状态: PrivateStatusSnapshot;
   };
@@ -201,7 +200,7 @@ export function buildEditorChatLoreContent(snapshot: OpeningFormSnapshot): strin
   const editor = storyEditor(snapshot);
   return [
     '# 本会话现实编辑器设定',
-    '本条只记录当前聊天的现实编辑器固定机制、可见边界、限制与玩家签发约定；运行中的显现状态和最近反馈只保存在 MVU 的 /现实编辑器。',
+    '本条只记录当前聊天的现实编辑器固定机制、可见边界、限制与玩家签发约定；运行中的显现状态只保存在 MVU 的 /现实编辑器。',
     section('出现与边界', [
       ['表现形式', editor.表现形式],
       ['可见、使用与知晓', editor.可见与知晓],
@@ -228,7 +227,7 @@ export function buildChatLoreSpecs(snapshot: OpeningFormSnapshot): ChatLoreSpec[
   ];
 }
 
-function parseAge(value: string): number {
+export function parseAge(value: string): number {
   const normalized = optionalText(value);
   if (!/^\d{1,3}$/.test(normalized)) return -1;
   const age = Number(normalized);
@@ -317,7 +316,6 @@ function buildProtagonistState(snapshot: OpeningFormSnapshot, options: OpeningPa
       外貌: { 身高: '', 体型: '', 面容气质: '', 身体特征: '' },
       性格: { 底色: '', 主色调: '' },
       补充设定: '',
-      当前状态: '',
       穿着: emptyClothing(),
       私密状态: {},
     };
@@ -341,7 +339,6 @@ function buildProtagonistState(snapshot: OpeningFormSnapshot, options: OpeningPa
     },
     性格: { 底色: optionalText(protagonist.性格与声音), 主色调: optionalText(protagonist.性格主色) },
     补充设定: optionalText(protagonist.补充设定),
-    当前状态: optionalText(protagonist.当前状态),
     穿着: normalizeClothing(protagonist.穿着),
     私密状态: normalizePrivateStatus(protagonist.私密状态),
   };
@@ -386,7 +383,6 @@ export function buildOpeningState(
         时: grounding.时间.时.trim() ? Number(grounding.时间.时) : null,
         分: grounding.时间.分.trim() ? Number(grounding.时间.分) : null,
       },
-      摘要: optionalText(grounding.初始情境),
     },
     主角: buildProtagonistState(snapshot, options),
     NPC序列: Object.fromEntries(
@@ -401,7 +397,6 @@ export function buildOpeningState(
           snapshot.现实编辑器.知晓范围 !== '无人知晓' &&
           snapshot.现实编辑器.可见范围 !== '任何人都不可见'),
       状态: '正常',
-      最近反馈: '开场已签发，等待玩家提出第一项修改。',
     },
     生效规则: { 世界规则: {}, 区域规则: {}, 个人规则: {} },
   };
@@ -446,12 +441,14 @@ const OPENING_ROOTS = ['当前场景', '主角', 'NPC序列', '现实编辑器',
 
 export function normalizeOpeningMvuData<T extends Record<string, any>>(oldData: T): T {
   const statData = oldData.stat_data ?? {};
-  const legacyEditor = statData.现实编辑器 ?? {};
+  const { 摘要: _summary, ...scene } = statData.当前场景 ?? {};
+  const { 当前状态: _state, ...protagonist } = statData.主角 ?? {};
+  const { 最近反馈: _feedback, ...legacyEditor } = statData.现实编辑器 ?? {};
   return {
     ...clone(oldData),
     stat_data: {
-      当前场景: statData.当前场景 ?? {},
-      主角: statData.主角 ?? {},
+      当前场景: scene,
+      主角: protagonist,
       NPC序列: statData.NPC序列 ?? {},
       现实编辑器: legacyEditor,
       生效规则: statData.生效规则 ?? legacyEditor.生效规则 ?? {},
