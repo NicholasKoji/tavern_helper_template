@@ -1,13 +1,13 @@
 <template>
   <main
     class="studio status-shell"
-    data-status-bar="human-revision-status-v2"
+    data-status-bar="human-revision-status-v3"
     :data-theme="themeId"
     @click.capture="rememberPosition"
     @change.capture="rememberPosition"
   >
-    <template v-if="!ruleEditorOpen && !npcLorePreview">
-      <header class="scene">
+    <template v-if="!npcLorePreview">
+      <header v-if="!editingSettings" class="scene">
         <button
           class="scene-info"
           type="button"
@@ -55,7 +55,7 @@
       </header>
 
       <div v-show="!isCollapsed" id="status-drawer">
-        <nav class="page-tabs" aria-label="状态栏">
+        <nav v-if="!editingSettings" class="page-tabs" aria-label="状态栏">
           <button
             v-for="tab in tabs"
             :key="tab.id"
@@ -67,7 +67,12 @@
           </button>
         </nav>
         <div class="page">
-          <OverviewPanel v-if="activeTab === 'overview'" :rules="data.生效规则" @edit="openRuleEditor" />
+          <SettingWorkshop
+            v-if="activeTab === 'overview'"
+            :context="settingContext"
+            @editing="editingSettings = $event"
+            @navigate="rememberPosition()"
+          />
           <template v-else-if="activeTab === 'protagonist'">
             <PersonProfile v-if="data.主角.启用" key="protagonist" :person="data.主角" />
             <p v-else class="empty">本次故事未启用主角。</p>
@@ -96,18 +101,6 @@
       </div>
     </template>
 
-    <RuleEditorModal
-      v-if="ruleEditorOpen"
-      :data="data"
-      :existing="ruleEditorState"
-      :busy="busy"
-      :save-error="editorError"
-      @close="closeRuleEditor"
-      @clear-error="editorError = ''"
-      @confirm="confirmRules"
-      @navigate="rememberPosition()"
-    />
-
     <NpcLorePreviewModal
       v-if="npcLorePreview"
       :preview="npcLorePreview"
@@ -122,10 +115,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { BookOpen, ChevronDown, ChevronUp, MapPin, Palette } from '@lucide/vue';
 import { onThemeChange, readSavedTheme, saveTheme, themeOptions, type ThemeId } from '../theme';
-import type { RuleBook } from './rule-drafts';
+import SettingWorkshop from '../SettingWorkshop.vue';
 import {
   cloneNpcSnapshot,
   commitNpcLorePreview,
@@ -136,14 +129,10 @@ import {
 } from './npc-lore';
 import { useDataStore } from './store';
 
-import OverviewPanel from './components/OverviewPanel.vue';
 import PersonProfile from './components/PersonProfile.vue';
-import RuleEditorModal from './components/RuleEditorModal.vue';
 import NpcLorePreviewModal from './components/NpcLorePreviewModal.vue';
 
 type TabId = 'overview' | 'protagonist' | 'npc';
-type RulePatchOp = { op: 'insert' | 'replace' | 'remove'; path: string; value?: string | Record<string, string> };
-
 const store = useDataStore();
 const data = computed(() => store.data);
 const scene = computed(() => data.value.当前场景);
@@ -293,166 +282,14 @@ async function confirmNpcLore(finalContent: string): Promise<void> {
   }
 }
 
-// 规则修订模块状态
-const ruleEditorOpen = ref(false);
-const busy = ref(false);
-const editorError = ref('');
-let rulesAtOpen = '';
-const ruleEditorState = reactive<RuleBook>({
-  世界规则: [],
-  区域规则: [],
-  个人规则: [],
-});
-
-function toScopedDrafts(record: Record<string, Record<string, string>>) {
-  return Object.entries(record).flatMap(([target, rules]) =>
-    Object.entries(rules).map(([名称, 内容]) => ({ 对象: target, 名称, 内容 })),
-  );
-}
-
-function openRuleEditor() {
-  editorError.value = '';
-  const rules = data.value.生效规则;
-  rulesAtOpen = JSON.stringify(rules);
-  ruleEditorState.世界规则 = Object.entries(rules.世界规则 ?? {}).map(([名称, 内容]) => ({ 对象: '', 名称, 内容 }));
-  ruleEditorState.区域规则 = toScopedDrafts(rules.区域规则 ?? {});
-  ruleEditorState.个人规则 = toScopedDrafts(rules.个人规则 ?? {});
-  ruleEditorOpen.value = true;
-}
-
-function closeRuleEditor() {
-  if (busy.value) return;
-  ruleEditorOpen.value = false;
-  editorError.value = '';
-}
-
-function assertSafePathSegment(value: string, label: string, errors: string[]) {
-  if (/[/~.]/.test(value)) {
-    errors.push(`${label}「${value}」不能包含 / ~ . 字符`);
-  }
-}
-
-function buildRuleDiff(drafts: RuleBook): { error: string; ops: RulePatchOp[] } {
-  const rules = data.value.生效规则;
-  const current = {
-    世界规则: rules.世界规则 ?? {},
-    区域规则: rules.区域规则 ?? {},
-    个人规则: rules.个人规则 ?? {},
-  };
-  const ops: RulePatchOp[] = [];
-  const errors: string[] = [];
-
-  const worldNames = new Set<string>();
-  for (const row of drafts.世界规则) {
-    const name = row.名称.trim();
-    if (!name) {
-      errors.push('世界规则存在未命名的规则');
-      continue;
-    }
-    assertSafePathSegment(name, '规则名', errors);
-    if (worldNames.has(name)) {
-      errors.push(`世界规则规则名重复：${name}`);
-      continue;
-    }
-    worldNames.add(name);
-    const content = row.内容.trim() || '已生效';
-    const path = `/生效规则/世界规则/${name}`;
-    if (current.世界规则[name] === undefined) {
-      ops.push({ op: 'insert', path, value: content });
-    } else if (current.世界规则[name] !== content) {
-      ops.push({ op: 'replace', path, value: content });
-    }
-  }
-  for (const name of Object.keys(current.世界规则)) {
-    if (!worldNames.has(name)) {
-      ops.push({ op: 'remove', path: `/生效规则/世界规则/${name}` });
-    }
-  }
-
-  const handleScoped = (groupKey: '区域规则' | '个人规则') => {
-    const scopeLabel = groupKey === '区域规则' ? '区域名' : '对象名';
-    const seenKeys = new Set<string>();
-    const newTargets = new Set<string>();
-    for (const row of drafts[groupKey]) {
-      const target = row.对象?.trim() ?? '';
-      const name = row.名称.trim();
-      if (!target) {
-        errors.push(`${groupKey}存在未填写${scopeLabel}的行`);
-        continue;
-      }
-      if (!name) {
-        errors.push(`${groupKey}「${target}」存在未命名的规则`);
-        continue;
-      }
-      assertSafePathSegment(target, scopeLabel, errors);
-      assertSafePathSegment(name, '规则名', errors);
-      const mapKey = `${target}\u0000${name}`;
-      if (seenKeys.has(mapKey)) {
-        errors.push(`${groupKey}重复：${target} / ${name}`);
-        continue;
-      }
-      seenKeys.add(mapKey);
-      const content = row.内容.trim() || '已生效';
-      const path = `/生效规则/${groupKey}/${target}/${name}`;
-      if (!Object.hasOwn(current[groupKey], target) && !newTargets.has(target)) {
-        ops.push({ op: 'insert', path: `/生效规则/${groupKey}/${target}`, value: {} });
-        newTargets.add(target);
-      }
-      const oldContent = current[groupKey][target]?.[name];
-      if (oldContent === undefined) {
-        ops.push({ op: 'insert', path, value: content });
-      } else if (oldContent !== content) {
-        ops.push({ op: 'replace', path, value: content });
-      }
-    }
-    for (const [target, ruleMap] of Object.entries(current[groupKey] ?? {})) {
-      for (const name of Object.keys(ruleMap)) {
-        if (!seenKeys.has(`${target}\u0000${name}`)) {
-          ops.push({ op: 'remove', path: `/生效规则/${groupKey}/${target}/${name}` });
-        }
-      }
-    }
-  };
-
-  handleScoped('区域规则');
-  handleScoped('个人规则');
-
-  return { error: errors.join('；'), ops };
-}
-
-async function confirmRules(drafts: RuleBook) {
-  if (busy.value) return;
-  if (JSON.stringify(data.value.生效规则) !== rulesAtOpen) {
-    editorError.value = '这层规则刚刚发生变化，请关闭编辑页后重新打开。';
-    return;
-  }
-  const { error, ops } = buildRuleDiff(drafts);
-  if (error) {
-    editorError.value = error;
-    return;
-  }
-  if (!ops.length) {
-    editorError.value = '没有检测到任何规则变更';
-    return;
-  }
-
-  busy.value = true;
-  editorError.value = '';
-  try {
-    const patchMessage = `<UpdateVariable>\n<Analysis>现实编辑器持有者签发规则修订。</Analysis>\n<JSONPatch>\n${JSON.stringify(ops, null, 2)}\n</JSONPatch>\n</UpdateVariable>`;
-    const oldData = Mvu.getMvuData({ type: 'message', message_id: getCurrentMessageId() });
-    const newData = await Mvu.parseMessage(patchMessage, oldData);
-    await Mvu.replaceMvuData(newData, { type: 'message', message_id: getCurrentMessageId() });
-
-    ruleEditorOpen.value = false;
-    toastr.success('生效规则已更新');
-  } catch (error) {
-    console.error('[人间修订中·状态栏] 规则修订失败', error);
-    editorError.value = error instanceof Error ? error.message : String(error);
-  } finally {
-    busy.value = false;
-  }
-}
+const editingSettings = ref(false);
+const settingContext = computed(() =>
+  JSON.stringify({
+    场景: data.value.当前场景,
+    主角: data.value.主角.启用 ? data.value.主角.基础信息.姓名 : '',
+    人物: npcEntries.value.map(([n]) => n),
+  }),
+);
 
 // 酒馆会在最后一楼变高时自动滚到底部。只校正用户刚切换的界面，
 // 不改变其他楼层的位置，也不在变量后台更新、初始加载时滚动。
@@ -485,7 +322,7 @@ function restorePosition() {
   });
 }
 
-watch([ruleEditorOpen, npcLorePreview], () => rememberPosition());
+watch([editingSettings, npcLorePreview], () => rememberPosition());
 
 onMounted(() => {
   window.addEventListener('resize', restorePosition);

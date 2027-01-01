@@ -1,5 +1,5 @@
 <template>
-  <main class="studio" :data-theme="activeTheme" data-world-config="human-revision-opening-v3">
+  <main class="studio" :data-theme="activeTheme" data-world-config="human-revision-opening-v4">
     <div v-show="!aiPreview">
       <HeaderBar
         :active-theme="activeTheme"
@@ -54,12 +54,19 @@
             @remove-character="removeCharacter"
           />
 
-          <LayerEditor
+          <SettingWorkshop
             v-if="layer === 'editor'"
+            :key="'settings-' + worldSession"
+            v-model="form.构建设定"
+            :context="settingContext"
+            @editing="editingSettings = $event"
+            @navigate="showEditorTop"
+          />
+          <LayerEditor
+            v-if="layer === 'editor' && !editingSettings"
             :form="form"
             :ai-busy-key="aiBusyKey"
             :editor-form-options="editorFormOptions"
-            :editor-scopes="editorScopes"
             :editor-sync-options="editorSyncOptions"
             :editor-memory-options="editorMemoryOptions"
             :editor-autonomy-options="editorAutonomyOptions"
@@ -93,7 +100,7 @@
             @draft="worldInput = $event"
           />
           <ActionFooter
-            v-if="layer !== 'characters' || !editingCharacter"
+            v-if="!editingSettings && (layer !== 'characters' || !editingCharacter)"
             :layer="layer"
             :busy="busy"
             :completing="aiBusyKey === 'bulk'"
@@ -182,6 +189,8 @@ import LayerWorldSection from './components/LayerWorldSection.vue';
 import LayerCharacters from './components/LayerCharacters.vue';
 import LayerOpening from './components/LayerOpening.vue';
 import LayerEditor from './components/LayerEditor.vue';
+import SettingWorkshop from '../SettingWorkshop.vue';
+import { copySetting, openingClues } from '../settings';
 import AiAssistModal from './components/AiAssistModal.vue';
 import ActionFooter from './components/ActionFooter.vue';
 import OpeningPlanLibrary from './components/OpeningPlanLibrary.vue';
@@ -189,12 +198,11 @@ import { buildWorldPrompt, reviseWorld, worldReplySchema, type WorldExchange } f
 import { castContext, castPrompt, castSchema, parseCast, relationGuidance } from './character-creation';
 import { privateStatusPartsForGender } from '../private-status';
 
-const HUMAN_REVISION_BUILD_MARKER = 'human-revision-world-config-v3';
+const HUMAN_REVISION_BUILD_MARKER = 'human-revision-world-config-v4';
 const OPENING_READBACK_CHECKS = 8;
 
 type LayerId = 'world' | 'characters' | 'editor' | 'opening';
 type StatusType = '' | 'working' | 'success' | 'error';
-type EditorScope = '世界' | '区域' | '个人';
 type AppearanceDraft = { 身高: string; 体型: string; 面容气质: string; 身体特征: string };
 type ClothingDraft = ClothingSnapshot;
 type PrivateStatusDraft = PrivateStatusSnapshot;
@@ -260,12 +268,6 @@ const editorAutonomyOptions = [
   { value: 'C-不涉及物理', label: '概念自主（允许自主变动，但不涉及物理层现实）' },
   { value: 'E-玩家插件伪装', label: '伪装响应（仅在外部特定事件触发时响应）' },
 ];
-const editorScopes: Array<{ value: EditorScope; label: string; description: string }> = [
-  { value: '世界', label: '全域现实', description: '作用于整个世界的普遍常理与物理法则' },
-  { value: '区域', label: '区域划界', description: '仅影响划定的城邦、国家或特定场所' },
-  { value: '个人', label: '定向个体', description: '仅作用于指定个体，不波及外界旁人' },
-];
-
 function createClothing(): ClothingDraft {
   return { 上装: '', 下装: '', 内衣: '', 袜子: '', 鞋子: '', 配饰: '无' };
 }
@@ -302,6 +304,7 @@ function createDefaultForm(): StoryForm {
     让现实编辑器参与世界观生成: false,
     故事起始日期: { 年: '', 月: '', 日: '' },
     世界设定: [],
+    构建设定: [],
     主角: {
       启用: true,
       性别: '',
@@ -328,7 +331,6 @@ function createDefaultForm(): StoryForm {
       知晓范围: '无人知晓',
       可见范围: '仅主角可见',
       其他知情人: '',
-      可修改范围: ['世界', '区域', '个人'],
       常识同步: '立即同步',
       记忆保留: '只有主角保留',
       主角受影响: '是',
@@ -342,6 +344,17 @@ function createDefaultForm(): StoryForm {
 const form = reactive<StoryForm>(createDefaultForm());
 const layer = ref<LayerId>('world');
 const worldSession = ref(0);
+const editingSettings = ref(false);
+const settingContext = computed(() =>
+  JSON.stringify({
+    世界: form.世界设定,
+    人物: form.重要角色.map(x => x.姓名),
+    主角: form.主角.启用 ? form.主角.身份与位置 : '',
+  }),
+);
+function showEditorTop() {
+  void nextTick(() => document.querySelector('.step-wizard-nav')?.scrollIntoView({ block: 'nearest' }));
+}
 const worldInput = ref('');
 const characterDraftPending = ref(false);
 const editingCharacter = ref(false);
@@ -371,7 +384,9 @@ const statusType = ref<StatusType>('');
 const aiBusyKey = ref('');
 const aiPreview = ref<AiPreview | null>(null);
 
-const busy = computed(() => Boolean(aiBusyKey.value) || openingGenerating.value || starting.value);
+const busy = computed(
+  () => editingSettings.value || Boolean(aiBusyKey.value) || openingGenerating.value || starting.value,
+);
 const protagonistName = ref('');
 const protagonistDescription = ref('');
 let removePersonaListener: (() => void) | undefined;
@@ -460,7 +475,6 @@ function hydratePrivateStatus(value: unknown): PrivateStatusDraft {
 function hydrateFromMvu() {
   const scene = data.value.当前场景;
   const protagonist = data.value.主角;
-  const editor = data.value.现实编辑器;
   const npcEntries = Object.values(data.value.NPC序列 ?? {});
   for (const key of ['一级区域', '二级区域', '三级地点'] as const) {
     const value = trimValue(scene.地点[key]);
@@ -485,7 +499,6 @@ function hydrateFromMvu() {
   form.主角.补充设定 = trimValue(protagonist.补充设定, '');
   form.主角.穿着 = hydrateClothing(protagonist.穿着);
   form.主角.私密状态 = hydratePrivateStatus(protagonist.私密状态);
-  if (editor.是否显现) form.现实编辑器.可修改范围 = [...form.现实编辑器.可修改范围];
   if (npcEntries.length) {
     form.重要角色 = npcEntries.map((npc, index) => ({
       localId: `stored-role-${index}-${npc.基础信息.姓名}`,
@@ -530,6 +543,7 @@ function applyOpeningSnapshot(snapshot: OpeningFormSnapshot) {
   form.让现实编辑器参与世界观生成 = snapshot.让现实编辑器参与世界观生成;
   Object.assign(form.故事起始日期, snapshot.故事起始日期);
   form.世界设定 = snapshot.世界设定.map(entry => ({ ...entry }));
+  form.构建设定 = snapshot.构建设定.map(copySetting);
   worldInput.value = '';
   characterDraftPending.value = false;
   editingCharacter.value = false;
@@ -558,7 +572,6 @@ function applyOpeningSnapshot(snapshot: OpeningFormSnapshot) {
   };
   form.现实编辑器 = {
     ...snapshot.现实编辑器,
-    可修改范围: [...snapshot.现实编辑器.可修改范围],
   };
   aiPreview.value = null;
   openingPreview.value = '';
@@ -1102,7 +1115,7 @@ function protagonistFieldDescriptor(field: ProtagonistField): AiFieldDescriptor 
 }
 
 function contextSnapshot(includeEditor: boolean, snapshot = buildOpeningSnapshot()): Record<string, unknown> {
-  const { 现实编辑器: _editor, 让现实编辑器参与世界观生成: _include, ...rest } = snapshot;
+  const { 现实编辑器: _editor, 让现实编辑器参与世界观生成: _include, 构建设定: _settings, ...rest } = snapshot;
   return (
     filledSnapshot({
       ...rest,
@@ -1865,6 +1878,7 @@ function buildOpeningSnapshot(): OpeningFormSnapshot {
     让现实编辑器参与世界观生成: form.让现实编辑器参与世界观生成,
     故事起始日期: { ...form.故事起始日期 },
     世界设定: form.世界设定.map(entry => ({ ...entry })),
+    构建设定: form.构建设定.map(copySetting),
     主角: {
       ...form.主角,
       外貌: { ...form.主角.外貌 },
@@ -1884,7 +1898,6 @@ function buildOpeningSnapshot(): OpeningFormSnapshot {
     },
     现实编辑器: {
       ...form.现实编辑器,
-      可修改范围: [...form.现实编辑器.可修改范围],
     },
   };
 }
@@ -1897,6 +1910,7 @@ function resolvedOpeningSnapshot() {
 function buildOpeningPrompt(snapshot: OpeningFormSnapshot) {
   const config = {
     ...contextSnapshot(true, snapshot),
+    开场线索: openingClues(snapshot.构建设定),
     ...(snapshot.主角.启用 ? { 主角姓名: protagonistName.value } : { 主角: { 启用: false } }),
     玩家指定的开场: form.开局.初始情境.trim() || undefined,
   };
@@ -1909,7 +1923,7 @@ function buildOpeningPrompt(snapshot: OpeningFormSnapshot) {
         : snapshot.让现实编辑器参与世界观生成
           ? '开场前现实编辑器就已存在。按已设定的知晓范围自然带过，不另编来历。'
           : '现实编辑器在这一幕首次出现。之前的生活、人物关系和历史都有各自的成因。';
-  return `【本次任务】\n请根据以下设定写一份能直接接续游玩的开场。沿用当前预设的写作要求，剧情推进交给玩家。\n\n【已确认配置】\n${JSON.stringify(config, null, 2)}\n\n【编辑器的出场时间】\n${editorEntry}\n\n【叙事执行】\n- 以本次开局的日期、时间、具体地点和情境为准，从人物动作或正在发生的变化切入，不复述坐标、不写欢迎词。不要自行改动时间地点，不用现实当前日期。\n- 只使用已填写的世界设定；未填写的类别不自动扩写成固定世界事实。可描写必要的现场细节，不强加主线、危机或成长任务。\n- 在场角色仅指本幕的配角，名单外的已登记配角只作背景。名单为空或省略时不让已登记配角出场。\n- 让读者从人物的言行、身边的物件和周围的环境中感受到这个地方的生活。尊重既有的世界背景和人物动机。\n- 主角启用时，不替玩家决定主角的关键行动、台词或心理；把选择停在可接续的位置。主角关闭时，玩家留在故事外，现实编辑器不作为正文人物。\n- 主线只使用已登记的主角和重要角色。没有登记重要角色时，允许必要的无名或低权重场景人物短暂出现、行动或说出承接场景的台词，但不得为其新增抢占主线的核心身份、长线关系或主线目标；环境、物件、制度和编辑器界面仍可承担主要开场信息。\n- 严格遵守编辑器的知晓与显现范围，不把它写成会说话的角色。它不改变既有背景的来历。\n- 停在玩家可以自然接话或行动的地方。\n- 全文只生成这一份开场，不列出候选，不输出备选事件，不解释你的写作过程。\n\n【输出格式】\n- 只输出正文和最后一行 <StatusPlaceHolderImpl/>。\n- 不输出 JSON、配置复述、标题、思考过程或作者说明。`;
+  return `【本次任务】\n请根据以下设定写一份能直接接续游玩的开场。沿用当前预设的写作要求，剧情推进交给玩家。\n\n【已确认配置】\n${JSON.stringify(config, null, 2)}\n\n【编辑器的出场时间】\n${editorEntry}\n\n【叙事执行】\n- 以本次开局的日期、时间、具体地点和情境为准，从人物动作或正在发生的变化切入，不复述坐标、不写欢迎词。不要自行改动时间地点，不用现实当前日期。\n- 只使用已填写的世界设定；未填写的类别不自动扩写成固定世界事实。可描写必要的现场细节，不强加主线、危机或成长任务。\n- 在场角色仅指本幕的配角，名单外的已登记配角只作背景。名单为空或省略时不让已登记配角出场。\n- 让读者从人物的言行、身边的物件和周围的环境中感受到这个地方的生活。尊重既有的世界背景和人物动机。\n- 主角启用时，不替玩家决定主角的关键行动、台词或心理；把选择停在可接续的位置。主角关闭时，玩家留在故事外，现实编辑器不作为正文人物。\n- 主线只使用已登记的主角和重要角色。没有登记重要角色时，允许必要的无名或低权重场景人物短暂出现、行动或说出承接场景的台词，但不得为其新增抢占主线的核心身份、长线关系或主线目标；环境、物件、制度和编辑器界面仍可承担主要开场信息。\n- 只写当前视角能接触到的线索，不提前揭开未知地点、秘密或未来遭遇。原本如此的事不要写成刚被修改。严格遵守编辑器的知晓与显现范围，不把它写成会说话的角色。它不改变既有背景的来历。\n- 停在玩家可以自然接话或行动的地方。\n- 全文只生成这一份开场，不列出候选，不输出备选事件，不解释你的写作过程。\n\n【输出格式】\n- 只输出正文和最后一行 <StatusPlaceHolderImpl/>。\n- 不输出 JSON、配置复述、标题、思考过程或作者说明。`;
 }
 
 async function requestOpening(prompt: string): Promise<string> {

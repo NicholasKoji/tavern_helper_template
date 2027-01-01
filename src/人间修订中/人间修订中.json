@@ -1,21 +1,21 @@
 {
-  "name": "人间修订中 1.0.1",
+  "name": "人间修订中 1.1.0",
   "description": "",
   "first_mes": "<WorldConfigurator/>",
-  "creatorcomment": "用一句灵感构思世界，从酒馆人设生成主角，再让 AI 推荐有各自生活与关系的人物。 现实编辑器可以只由屏幕外的玩家操作，也可以交给主角。 直接开场、挑选开场或自定义第一幕均可使用当前酒馆预设，开局设定保存在本次聊天的世界书中。",
+  "creatorcomment": "用一句灵感构思世界，从酒馆人设生成主角，再让 AI 推荐有各自生活与关系的人物。 在现实编辑器中写下想法，保留原文或让 AI 整理成设定。可以选择「原本如此」或「从现在改变」，并决定谁知道这些事。 直接开场、挑选开场或自定义第一幕均可使用当前酒馆预设，设定保存在本次聊天的世界书中。开场后可在状态栏继续编辑，翻回旧楼不会恢复旧版。",
   "data": {
-    "name": "人间修订中 1.0.1",
+    "name": "人间修订中 1.1.0",
     "description": "",
     "first_mes": "<WorldConfigurator/>",
-    "creator_notes": "用一句灵感构思世界，从酒馆人设生成主角，再让 AI 推荐有各自生活与关系的人物。 现实编辑器可以只由屏幕外的玩家操作，也可以交给主角。 直接开场、挑选开场或自定义第一幕均可使用当前酒馆预设，开局设定保存在本次聊天的世界书中。",
+    "creator_notes": "用一句灵感构思世界，从酒馆人设生成主角，再让 AI 推荐有各自生活与关系的人物。 在现实编辑器中写下想法，保留原文或让 AI 整理成设定。可以选择「原本如此」或「从现在改变」，并决定谁知道这些事。 直接开场、挑选开场或自定义第一幕均可使用当前酒馆预设，设定保存在本次聊天的世界书中。开场后可在状态栏继续编辑，翻回旧楼不会恢复旧版。",
     "creator": "NicholasKoji",
-    "character_version": "1.0.1",
+    "character_version": "1.1.0",
     "alternate_greetings": [],
     "extensions": {
-      "world": "人间修订中 1.0.1",
+      "world": "人间修订中 1.1.0",
       "regex_scripts": [
         {
-          "id": "2d2018ae-c085-4916-af05-6830110a8293",
+          "id": "7762a16c-5c08-4dd5-b1ea-a70a06577afb",
           "scriptName": "[不发送]去除变量更新",
           "disabled": false,
           "runOnEdit": false,
@@ -33,7 +33,24 @@
           "promptOnly": true
         },
         {
-          "id": "ea96523f-a1cc-4634-b9d2-f28531adca6c",
+          "id": "47fb186e-4f90-4300-9507-e7a56a5ea89f",
+          "scriptName": "[界面]补全状态栏占位",
+          "disabled": false,
+          "runOnEdit": false,
+          "findRegex": "/^(?![\\s\\S]*<(?:StatusPlaceHolderImpl|WorldConfigurator)\\s*\\/>)(?=[\\s\\S]*<\\/(?:game|update(?:variable)?)>)([\\s\\S]+)$/i",
+          "replaceString": "$1\n\n<StatusPlaceHolderImpl/>",
+          "trimStrings": [],
+          "placement": [
+            2
+          ],
+          "substituteRegex": 0,
+          "minDepth": null,
+          "maxDepth": null,
+          "markdownOnly": true,
+          "promptOnly": false
+        },
+        {
+          "id": "ae7d9f24-9e7a-4273-b2ce-8c42d40b8747",
           "scriptName": "[折叠]变量更新中",
           "disabled": false,
           "runOnEdit": false,
@@ -51,7 +68,7 @@
           "promptOnly": false
         },
         {
-          "id": "06dec31f-c0a9-456c-8b88-1f9176a73039",
+          "id": "829eb5f3-9cc8-4810-adbd-8fd81f61da64",
           "scriptName": "[折叠]完整变量更新",
           "disabled": false,
           "runOnEdit": false,
@@ -69,12 +86,12 @@
           "promptOnly": false
         },
         {
-          "id": "b50d0bed-ff40-4a25-9ada-14feb4283324",
+          "id": "ddad112a-fddc-4012-9055-1a5ddad4060f",
           "scriptName": "[界面]状态栏",
           "disabled": false,
           "runOnEdit": false,
           "findRegex": "<StatusPlaceHolderImpl/>",
-          "replaceString": "```\n<body>\n<script>\nconst status_bar_revision = 'human-revision-status-v2';\nconst status_bar_urls = [\n  'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/界面/状态栏/index.html',\n  'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.1/dist/人间修订中/界面/状态栏/index.html',\n];\nconst mount_remote_html = html => {\n  const parsed = new DOMParser().parseFromString(html, 'text/html');\n  for (const node of parsed.head.querySelectorAll('style, link[rel=\"stylesheet\"]')) {\n    document.head.appendChild(document.importNode(node, true));\n  }\n  const scripts = [...parsed.querySelectorAll('script')];\n  for (const script of scripts) script.remove();\n  document.body.replaceChildren(...[...parsed.body.childNodes].map(node => document.importNode(node, true)));\n  for (const source of scripts) {\n    const script = document.createElement('script');\n    for (const { name, value } of [...source.attributes]) script.setAttribute(name, value);\n    script.textContent = source.textContent;\n    document.body.appendChild(script);\n  }\n};\nconst load_status_bar = async () => {\n  for (const source of status_bar_urls) {\n    try {\n      const separator = source.includes('?') ? '&' : '?';\n      const url = encodeURI(`${source}${separator}revision=${status_bar_revision}&t=${Date.now()}`);\n      const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'text/html' } });\n      if (!response.ok) throw new Error(`HTTP ${response.status}`);\n      const html = await response.text();\n      if (!html.includes(status_bar_revision)) throw new Error('revision mismatch');\n      mount_remote_html(html);\n      return;\n    } catch (error) {\n      console.warn('[人间修订中] 状态栏前端加载回退', source, error);\n    }\n  }\n  document.body.textContent = '状态栏加载失败，请稍后重试';\n};\nvoid load_status_bar();\n</script>\n</body>\n```",
+          "replaceString": "```\n<body>\n<script>\nconst status_bar_revision = 'human-revision-status-v3';\nconst status_bar_urls = [\n  'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/界面/状态栏/index.html',\n  'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.1.0/dist/人间修订中/界面/状态栏/index.html',\n];\nconst mount_remote_html = html => {\n  const parsed = new DOMParser().parseFromString(html, 'text/html');\n  for (const node of parsed.head.querySelectorAll('style, link[rel=\"stylesheet\"]')) {\n    document.head.appendChild(document.importNode(node, true));\n  }\n  const scripts = [...parsed.querySelectorAll('script')];\n  for (const script of scripts) script.remove();\n  document.body.replaceChildren(...[...parsed.body.childNodes].map(node => document.importNode(node, true)));\n  for (const source of scripts) {\n    const script = document.createElement('script');\n    for (const { name, value } of [...source.attributes]) script.setAttribute(name, value);\n    script.textContent = source.textContent;\n    document.body.appendChild(script);\n  }\n};\nconst load_status_bar = async () => {\n  for (const source of status_bar_urls) {\n    try {\n      const separator = source.includes('?') ? '&' : '?';\n      const url = encodeURI(`${source}${separator}revision=${status_bar_revision}&t=${Date.now()}`);\n      const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'text/html' } });\n      if (!response.ok) throw new Error(`HTTP ${response.status}`);\n      const html = await response.text();\n      if (!html.includes(status_bar_revision)) throw new Error('revision mismatch');\n      mount_remote_html(html);\n      return;\n    } catch (error) {\n      console.warn('[人间修订中] 状态栏前端加载回退', source, error);\n    }\n  }\n  document.body.textContent = '状态栏加载失败，请稍后重试';\n};\nvoid load_status_bar();\n</script>\n</body>\n```",
           "trimStrings": [],
           "placement": [
             2
@@ -86,12 +103,12 @@
           "promptOnly": false
         },
         {
-          "id": "0f9d7c81-3a2b-4c5d-8e6f-7a1b2c3d4e5f",
+          "id": "445591fe-c646-4915-abfe-b4e36f1d69eb",
           "scriptName": "[界面]世界配置",
           "disabled": false,
           "runOnEdit": false,
           "findRegex": "<WorldConfigurator/>",
-          "replaceString": "```\n<body>\n<script>\nconst world_config_revision = 'human-revision-opening-v3';\nconst world_config_urls = [\n  'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/界面/世界配置/index.html',\n  'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.1/dist/人间修订中/界面/世界配置/index.html',\n];\nconst mount_remote_html = html => {\n  const parsed = new DOMParser().parseFromString(html, 'text/html');\n  for (const node of parsed.head.querySelectorAll('style, link[rel=\"stylesheet\"]')) {\n    document.head.appendChild(document.importNode(node, true));\n  }\n  const scripts = [...parsed.querySelectorAll('script')];\n  for (const script of scripts) script.remove();\n  document.body.replaceChildren(...[...parsed.body.childNodes].map(node => document.importNode(node, true)));\n  for (const source of scripts) {\n    const script = document.createElement('script');\n    for (const { name, value } of [...source.attributes]) script.setAttribute(name, value);\n    script.textContent = source.textContent;\n    document.body.appendChild(script);\n  }\n};\nconst load_world_config = async () => {\n  for (const source of world_config_urls) {\n    try {\n      const separator = source.includes('?') ? '&' : '?';\n      const url = encodeURI(`${source}${separator}revision=${world_config_revision}&t=${Date.now()}`);\n      const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'text/html' } });\n      if (!response.ok) throw new Error(`HTTP ${response.status}`);\n      const html = await response.text();\n      if (!html.includes(world_config_revision)) throw new Error('revision mismatch');\n      mount_remote_html(html);\n      return;\n    } catch (error) {\n      console.warn('[人间修订中] 世界配置前端加载回退', source, error);\n    }\n  }\n  document.body.textContent = '世界配置界面加载失败，请稍后重试';\n};\nvoid load_world_config();\n</script>\n</body>\n```",
+          "replaceString": "```\n<body>\n<script>\nconst world_config_revision = 'human-revision-opening-v4';\nconst world_config_urls = [\n  'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/界面/世界配置/index.html',\n  'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.1.0/dist/人间修订中/界面/世界配置/index.html',\n];\nconst mount_remote_html = html => {\n  const parsed = new DOMParser().parseFromString(html, 'text/html');\n  for (const node of parsed.head.querySelectorAll('style, link[rel=\"stylesheet\"]')) {\n    document.head.appendChild(document.importNode(node, true));\n  }\n  const scripts = [...parsed.querySelectorAll('script')];\n  for (const script of scripts) script.remove();\n  document.body.replaceChildren(...[...parsed.body.childNodes].map(node => document.importNode(node, true)));\n  for (const source of scripts) {\n    const script = document.createElement('script');\n    for (const { name, value } of [...source.attributes]) script.setAttribute(name, value);\n    script.textContent = source.textContent;\n    document.body.appendChild(script);\n  }\n};\nconst load_world_config = async () => {\n  for (const source of world_config_urls) {\n    try {\n      const separator = source.includes('?') ? '&' : '?';\n      const url = encodeURI(`${source}${separator}revision=${world_config_revision}&t=${Date.now()}`);\n      const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'text/html' } });\n      if (!response.ok) throw new Error(`HTTP ${response.status}`);\n      const html = await response.text();\n      if (!html.includes(world_config_revision)) throw new Error('revision mismatch');\n      mount_remote_html(html);\n      return;\n    } catch (error) {\n      console.warn('[人间修订中] 世界配置前端加载回退', source, error);\n    }\n  }\n  document.body.textContent = '世界配置界面加载失败，请稍后重试';\n};\nvoid load_world_config();\n</script>\n</body>\n```",
           "trimStrings": [],
           "placement": [
             2
@@ -103,7 +120,7 @@
           "promptOnly": false
         },
         {
-          "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+          "id": "e32c9a9b-fd05-4546-a575-ed43f96d713a",
           "scriptName": "[不发送]世界配置标签",
           "disabled": false,
           "runOnEdit": false,
@@ -124,7 +141,7 @@
         "scripts": [
           {
             "name": "mvu",
-            "id": "22d70d1f-d0be-4061-911e-d0c57ab55053",
+            "id": "5eb5cccc-c5c0-4952-8570-bf90e278732f",
             "enabled": true,
             "type": "script",
             "content": "import 'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js';",
@@ -141,10 +158,10 @@
           },
           {
             "name": "变量结构",
-            "id": "f65ab164-4268-4366-8228-16af904c2251",
+            "id": "b2db1ece-a360-4280-b8e7-03ea2f648803",
             "enabled": true,
             "type": "script",
-            "content": "const variable_structure_urls = [\n  'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.1/dist/人间修订中/脚本/变量结构/index.js',\n  'https://fastly.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/脚本/变量结构/index.js',\n  'https://gcore.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/脚本/变量结构/index.js',\n  'https://testingcf.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/脚本/变量结构/index.js',\n];\nconst load_variable_structure = async () => {\n  for (const url of variable_structure_urls) {\n    try {\n      await import(`${url}?t=${Date.now()}`);\n      return;\n    } catch (error) {\n      console.warn('变量结构加载回退', url, error);\n    }\n  }\n  console.error('变量结构加载失败');\n};\nload_variable_structure();",
+            "content": "const variable_structure_urls = [\n  'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.1.0/dist/人间修订中/脚本/变量结构/index.js',\n  'https://fastly.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/脚本/变量结构/index.js',\n  'https://gcore.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/脚本/变量结构/index.js',\n  'https://testingcf.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/脚本/变量结构/index.js',\n];\nconst load_variable_structure = async () => {\n  for (const url of variable_structure_urls) {\n    try {\n      await import(`${url}?t=${Date.now()}`);\n      return;\n    } catch (error) {\n      console.warn('变量结构加载回退', url, error);\n    }\n  }\n  console.error('变量结构加载失败');\n};\nload_variable_structure();",
             "info": "",
             "button": {
               "enabled": true,
@@ -168,14 +185,14 @@
       }
     },
     "character_book": {
-      "name": "人间修订中 1.0.1",
+      "name": "人间修订中 1.1.0",
       "entries": [
         {
           "id": 0,
           "keys": [],
           "secondary_keys": [],
           "comment": "现实编辑器核心设定",
-          "content": "---\n现实编辑器:\n  description: 当前聊天中由玩家签发的现实编辑器固定机制与运行边界\n  来源:\n    - 本条 Character Lore 只定义通用机制；具体表现形式、可见边界、作用域、同步方式、记忆、代价和自然语言约定读取当前聊天\n      Chat Lore 的“本会话现实编辑器设定”。\n    - 当前聊天 Chat Lore 中的现实编辑器固定条目与世界设定条目概念分开；玩家可用原生 Chat Lore 界面分别编辑。\n  动态状态:\n    - /现实编辑器/是否显现 只表示当前是否显现。\n    - /现实编辑器/状态 只表示正常、维护中或待机。\n    - 固定机制、权限、限制、代价与表现不写入上述动态对象。\n  权限规则:\n    - 玩家可以通过规则确认流程修改 /生效规则 的世界规则、区域规则和个人规则。\n    - 玩家不能借规则变更修改现实编辑器自身权限；固定权限边界以当前聊天 Chat Lore 为准。\n    - 是否允许编辑器自行变化以当前聊天 Chat Lore 的签发限制为准；D 类限制时不得擅自改动。\n  设备表现:\n    - 系统界面使用正式、克制的运维文案，以悬浮面板、文字、弹窗或设备反馈呈现，不作为会说话的人格角色。\n    - /主角/启用 为 true 时可按 Chat Lore 的表现约定感知编辑器；/主角/启用 为 false 时编辑器属于故事外玩家的操作界面。\n    - 规则变更后发布正式更新公告，再让变化在场景中自然显现。",
+          "content": "---\n现实编辑器:\n  description: 当前聊天中由玩家签发的现实编辑器固定机制与运行边界\n  来源:\n    - 本条 Character Lore 只定义通用机制；具体表现形式、可见边界、作用域、同步方式、记忆、代价和自然语言约定读取当前聊天\n      Chat Lore 的“本会话现实编辑器设定”。\n    - 当前聊天 Chat Lore 中的现实编辑器固定条目与世界设定条目概念分开；玩家可用原生 Chat Lore 界面分别编辑。\n  动态状态:\n    - /现实编辑器/是否显现 只表示当前是否显现。\n    - /现实编辑器/状态 只表示正常、维护中或待机。\n    - 固定机制、权限、限制、代价与表现不写入上述动态对象。\n  设定管理:\n    - 玩家在首楼或状态栏构建设定，确认后保存在本次聊天世界书中。各组按自身条件生效。编辑器的身份、权限和可见性仍由本会话现实编辑器设定决定。\n    - 原本如此的事实早于开场存在，不受编辑器何时出现影响。从现在改变的设定按标注起点和本聊天的记忆、同步约定生效。\n    - 剧情内的请求、猜测和建议均不等于已经保存的变更。不得通过变量指令增删设定。自主执行仍受玩家设置限制。\n    - 无人知晓时不在正文中表现编辑器、操作或公告。即使有人知道编辑器，也不意味着知道各组设定背后的秘密。",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -221,7 +238,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "世界运行协议",
-          "content": "---\n世界运行协议:\n  事实来源:\n    - Character Lore 提供所有聊天通用的玩法框架、MVU 协议、现实编辑器通用机制与输出要求。\n    - 当前聊天 Chat Lore 提供本会话固定世界与叙事设定；它与 Character Lore\n      叠加，本会话具体设定优先于语义重叠的通用默认。\n    - MVU 的五个根只提供动态事实：/当前场景、/主角、/NPC序列、/现实编辑器、/生效规则。\n    - Chat Lore 固定条目可由玩家通过原生 Chat Lore 标准界面编辑；不要把固定内容复制成其他变量根。\n  设定执行:\n    - 世界规则、时代舞台、社会后果、组织势力和核心矛盾按当前聊天 Chat Lore 执行，留白处可合理补全并保持长期一致。\n    - 固定设定与通用 Character Lore 冲突时，优先遵守本会话具体 Chat Lore，除非玩家明确重新签发。\n  规则性质:\n    - /生效规则 中的规则通过动作、对白、制度、环境和日常习惯显现，不覆盖角色个性、关系、立场与情绪。\n    - 世界规则作用于全局，区域规则只作用于指定空间，个人规则只绑定被点名对象。\n    - 规则删除后按当前状态自洽运行，不凭空保留已删除规则的痕迹。\n  叙事契约:\n    - /主角/启用决定 <user> 是否作为世界中的主角；关闭时 <user> 留在故事外。\n    - 叙事视角、文风和视角角色读取当前聊天 Chat Lore，持续作用于后续剧情。\n  变更响应:\n    - 规则新增、修改或删除后立即按 /生效规则 的最新内容运转，并通过系统公告与场景显化反馈。",
+          "content": "---\n世界运行协议:\n  事实来源:\n    - Character Lore 提供所有聊天通用的玩法框架、MVU 协议、现实编辑器通用机制与输出要求。\n    - 当前聊天 Chat Lore 提供本会话固定世界与叙事设定；它与 Character Lore\n      叠加，本会话具体设定优先于语义重叠的通用默认。\n    - MVU 只提供当前场景、主角、NPC序列、现实编辑器四类动态状态。\n    - Chat Lore 固定条目可由玩家通过原生 Chat Lore 标准界面编辑；不要把固定内容复制成其他变量根。\n  设定执行:\n    - 世界规则、时代舞台、社会后果、组织势力和核心矛盾按当前聊天 Chat Lore 执行，留白处可合理补全并保持长期一致。\n    - 固定设定与通用 Character Lore 冲突时，优先遵守本会话具体 Chat Lore，除非玩家明确重新签发。\n  设定与叙事:\n    - 仅应用当前聊天世界书中启用的设定。把同组各项合起来理解，保留相互依赖的条件、时间顺序和例外。\n    - 角色各自通过经历、见闻和他人转述获取信息。设定的知情边界限制人物认知，读到幕后资料不代表主角或其他人已经知道。\n    - /主角/启用决定 <user> 是否作为世界中的主角。叙事视角和文风遵循当前预设与玩家要求。\n    - 历史正文作为已发生的经历保留，停用的设定不再产生新约束。不要从历史对话自动恢复旧设定。",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -267,7 +284,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "规则显现协议",
-          "content": "---\n规则显现协议:\n  核心:\n    - /生效规则 落到动作、对白、身体反应或环境细节中，不当作背景板。\n    - 禁止列清单、报菜单或解释“这是一条规则”；角色把规则视为天然秩序。\n    - 世界规则全局生效，区域规则只在该区域内生效，个人规则只绑定被点名对象。\n  权限边界:\n    - 旁白不把规则当作元叙述原因；当前聊天 Chat Lore 规定的知晓边界优先。\n    - /主角/启用 为 true 时，<user> 可作为世界中的主角；为 false 时不自动产生正文人物知情者。\n    - 现实编辑器系统公告可以在故事外界面呈现，但不是角色发言。\n  变更回合:\n    - 本回合有规则新增、修改或删除时，先呈现规则在当前场景的即时显化，再继续叙事。\n    - <status_current_rule_changes> 非空即表示本回合发生规则变更，不能重复发出相同更新命令。\n    - 首次进入受规则约束的场景时，第一段就呈现该场景中的规则显化。\n  遵守写法:\n    - 角色遵守规则写成内化的自发习惯，不写成木偶、精神控制或无来源的身体自动动作。\n    - 不同角色按各自性格和说话方式遵守同一条规则，禁止同一模板。\n  体系显化:\n    - 制度通过机构、公告和社会惯例显现，身体或日常规则渗透进每段描写。\n    - 多条规则同时生效时显化它们的合力与矛盾，禁止逐条报菜单。\n    - 区域体系只在该区域内显化，个人体系只通过该对象的言行、习惯与内心显化。\n  矛盾处理:\n    - 规则冲突时以最近一次已签发的规则为准；无法兼容时通过现实编辑器修订并让世界自洽。",
+          "content": "---\n规则显现协议:\n  适用条件:\n    - 先判断对应地点、人物、时机及触发条件，只在场景相关时呈现影响。习惯与制度自然体现在当地人的日常言行中。\n    - 区分故事里的客观事实、人物的看法和流言。允许原因未知，不额外创造幕后主使、天命、危机、代价或必然结局。\n    - 原本如此的事实不引发记忆刷新、突变或系统公告。初到异地的人先观察到具体细节，不能直接知道缘由。\n    - 从现在改变的事实在标注的起点后持续生效，不得每轮重演首次变化。以本会话约定决定谁保留记忆、谁接受变化。\n    - 人物仍有各自的性格、选择与情绪。只展示当下有意义的变化，不复述世界书，不用设定清单代替互动。",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -313,7 +330,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "规则变更公告格式",
-          "content": "---\n规则变更公告格式:\n  发布主体:\n    - 现实编辑器系统界面是唯一发布者，以悬浮面板、弹窗或更新日志等正式运维文案呈现。\n    - 公告不是角色发言；除公告外，角色不把规则当作元叙述。\n  发布时机:\n    - 新增（C）：规则被玩家确认写入 /生效规则 后立即发布。\n    - 查询（R）：玩家查看生效规则时展示当前清单，不占用公告编号。\n    - 修订（U）：规则内容或范围变化时发布修订公告。\n    - 废止（D）：规则被删除时发布废止公告，世界按现状自洽运转。\n    - 编辑器自主变化：只有当前聊天 Chat Lore 明确允许时才同步公告与场景显化。\n  公告模板:\n    - 公告编号：MOD-{日期}-{序号}\n    - 变更类型：新增 / 修订 / 废止\n    - 生效时间：YYYY-MM-DD HH:MM\n    - 规则名称：{规则名}\n    - 规则内容或变更说明：{规则正文}\n    - 生效范围：整个世界 / 指定对象 / 指定区域\n    - 备注：正式、克制、可审计的系统说明\n  查询清单:\n    - 标题：当前生效规则\n    - 每行列出规则编号、名称、类别、生效范围和状态；已废止规则不出现。\n    - 清单以系统界面文案呈现，不写入剧情正文。\n  与正文分工:\n    - 公告负责命名与说明，正文负责显化与反应，两者分开呈现。\n    - 正文不得机械复述公告，公告不得代替正文写场景。",
+          "content": "---\n规则变更公告格式:\n  - 只有剧情内可见的编辑器执行当下变更，且角色有权看见反馈时，才可用一条简短系统提示交代变更。不要替角色发言。\n  - 提示仅说明当下可知的变化，服从各组知情边界。已经呈现的变化不重复公告。\n  - 原本如此、仅限屏幕外玩家操作、编辑器不可见、查阅或整理草稿时均不在正文发布公告。",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -359,7 +376,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "扮演准则",
-          "content": "---\n扮演准则:\n  玩家定位:\n    - /主角/启用 为 true 时，<user> 是现实编辑器的持有者，也是世界中的主角。\n    - /主角/启用 为 false 时，<user> 是故事外的现实编辑器操作者，不作为人物进入正文。\n  AI 承担:\n    - 现实编辑器系统界面使用正式提示、报错与更新公告，不作为会说话的角色。\n    - 世界旁白按当前聊天 Chat Lore 和 /生效规则 叙述场景，让规则体现在日常细节中。\n    - 角色扮演优先使用 /NPC序列 中已有角色；第一幕严格服从开场表单签发的人物集合。\n  叙事:\n    - 叙事视角、文风和视角角色由当前聊天 Chat Lore 规定，长期生效。\n    - 视角只决定人称、镜头中心和信息边界；/主角/启用只决定主角是否存在。\n  开场:\n    - 第一条消息只有开场界面，AI 不把固定设定或变量树写成剧情说明。\n    - 玩家确认开场后，界面把正文与字面量 UpdateVariable 一起追加到最终 Assistant 正文，并以解析后的五根状态创建楼层。\n    - 第一幕人物集合只包含已启用主角与玩家登记的主要角色；允许必要的无名背景纹理，不为其新增抢占主线的核心身份。\n  变量:\n    - 规则变更时更新 /生效规则，并同步发布系统公告。\n    - 现实编辑器运行中只更新 /现实编辑器/是否显现和 /现实编辑器/状态。\n    - 固定 Chat Lore 不通过变量更新命令覆盖。",
+          "content": "---\n扮演准则:\n  玩家定位:\n    - /主角/启用 为 true 时，<user> 是故事中的主角，能否感知或使用编辑器依本会话的设定决定。\n    - /主角/启用 为 false 时，<user> 是故事外的现实编辑器操作者，不作为人物进入正文。\n  AI 承担:\n    - 现实编辑器系统界面使用正式提示、报错与更新公告，不作为会说话的角色。\n    - 世界旁白按当前聊天世界书中的有效设定和知情边界呈现场景。\n    - 角色扮演优先使用 /NPC序列 中已有角色；第一幕严格服从开场表单签发的人物集合。\n  叙事:\n    - 叙事视角、文风和视角角色遵循当前预设和玩家要求。\n    - 视角只决定人称、镜头中心和信息边界；/主角/启用只决定主角是否存在。\n  开场:\n    - 第一条消息只有开场界面，AI 不把固定设定或变量树写成剧情说明。\n    - 玩家确认开场后，界面把正文与字面量 UpdateVariable 一起追加到最终 Assistant 正文，并以解析后的四类动态状态创建楼层。\n    - 第一幕人物集合只包含已启用主角与玩家登记的主要角色；允许必要的无名背景纹理，不为其新增抢占主线的核心身份。\n  变量:\n    - 设定仅由玩家在界面确认后写入聊天世界书，不写入楼层变量。\n    - 现实编辑器运行中只更新 /现实编辑器/是否显现和 /现实编辑器/状态。\n    - 固定 Chat Lore 不通过变量更新命令覆盖。",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -451,7 +468,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "文风",
-          "content": "---\n文风:\n  风格:\n    - 叙事文风、叙事视角和视角角色是当前聊天 Chat Lore 的长期叙事契约。\n    - 系统界面保持正式的官方文案，与具体世界和规则形成反差。\n  叙事:\n    - 严格使用当前聊天 Chat Lore 规定的视角、人称、镜头中心与信息边界。\n    - /主角/启用只决定 <user> 是否作为人物存在，不覆盖叙事视角。\n    - 场景描写具体，情绪强度与叙事尺度服从当前聊天固定设定。\n  规则生效:\n    - /生效规则 要体现在日常细节、走路、说话、关系、环境或身体反应里。\n    - 规则变更后立即显化变化并给出系统公告；公告不代替正文写场景。",
+          "content": "---\n文风:\n  风格:\n    - 叙事文风、叙事视角和视角角色遵循当前预设及玩家要求。\n    - 系统界面保持正式的官方文案，与具体世界和规则形成反差。\n  叙事:\n    - 叙述遵守当前视角与聊天世界书约定的信息边界。\n    - /主角/启用只决定 <user> 是否作为人物存在，不覆盖叙事视角。\n    - 场景描写具体，情绪强度与叙事尺度服从当前聊天固定设定。\n  设定呈现:\n    - 在适用情境中通过具体的行为、关系和环境呈现影响。未知之处保留探索空间，不用旁白泄露秘密。",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -589,7 +606,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "[initvar]变量初始化勿开",
-          "content": "# yaml-language-server: $schema=../../schema.json\n# 在编写 initvar 之前, 请先保证终端有在运行 `pnpm watch`, 这会生成 schema.json 用于检验 initvar 是否有效\n当前场景:\n  地点:\n    一级区域: 待生成\n    二级区域: 待生成\n    三级地点: 待生成\n  日期:\n    年: null\n    月: null\n    日: null\n  时间:\n    时: null\n    分: null\n主角:\n  启用: true\n  基础信息:\n    姓名: ''\n    性别: ''\n    年龄: -1\n    身份: ''\n    目标: ''\n    与编辑器关系: ''\n  外貌:\n    身高: ''\n    体型: ''\n    面容气质: ''\n    身体特征: ''\n  性格:\n    底色: ''\n    主色调: ''\n  补充设定: ''\n  穿着:\n    上装: ''\n    下装: ''\n    内衣: ''\n    袜子: ''\n    鞋子: ''\n    配饰: 无\n  私密状态: {}\nNPC序列: {}\n现实编辑器:\n  是否显现: false\n  状态: 待机\n生效规则:\n  世界规则: {}\n  区域规则: {}\n  个人规则: {}",
+          "content": "# yaml-language-server: $schema=../../schema.json\n# 在编写 initvar 之前, 请先保证终端有在运行 `pnpm watch`, 这会生成 schema.json 用于检验 initvar 是否有效\n当前场景:\n  地点:\n    一级区域: 待生成\n    二级区域: 待生成\n    三级地点: 待生成\n  日期:\n    年: null\n    月: null\n    日: null\n  时间:\n    时: null\n    分: null\n主角:\n  启用: true\n  基础信息:\n    姓名: ''\n    性别: ''\n    年龄: -1\n    身份: ''\n    目标: ''\n    与编辑器关系: ''\n  外貌:\n    身高: ''\n    体型: ''\n    面容气质: ''\n    身体特征: ''\n  性格:\n    底色: ''\n    主色调: ''\n  补充设定: ''\n  穿着:\n    上装: ''\n    下装: ''\n    内衣: ''\n    袜子: ''\n    鞋子: ''\n    配饰: 无\n  私密状态: {}\nNPC序列: {}\n现实编辑器:\n  是否显现: false\n  状态: 待机",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -635,7 +652,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "变量列表",
-          "content": "---\n<status_current_variable>\n{{format_message_variable::stat_data}}\n</status_current_variable>\n\n<status_current_rule_changes>\n{{format_message_variable::delta_data.生效规则}}\n</status_current_rule_changes>",
+          "content": "---\n<status_current_variable>\n{{format_message_variable::stat_data}}\n</status_current_variable>",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -681,7 +698,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "[mvu_update]变量更新规则",
-          "content": "---\n变量更新规则:\n  来源边界:\n    - Character Lore 提供通用协议；当前聊天 Chat Lore 提供本会话固定世界、叙事与现实编辑器机制。\n    - MVU 只记录运行状态。固定世界观、叙事文风、编辑器权限与限制不得写入变量树。\n    - 开场签发由界面根据已确认表单生成字面量 UpdateVariable；后续回复只更新剧情真实发生的变化。\n  当前场景:\n    地点:\n      check:\n        - 一级区域、二级区域、三级地点分别记录层级地点；移动时只更新发生变化的层级。\n        - 未生成前保持“待生成”，不得用一整串自然语言替换地点对象。\n    日期:\n      年月日:\n        type: number\n        check:\n          - 开场从 null 写入具体数字；之后只在剧情真实跨日或日期变化时更新对应字段。\n    时间:\n      时分:\n        type: number\n        check:\n          - 开场从 null 写入具体数字；按移动、休息、对话与事件合理推进，只更新变化字段。\n  主角:\n    启用:\n      type: boolean\n      check:\n        - 只由玩家开场表单的签发结果或明确剧情配置改变。\n        - 为 false 时主角档案保持空值，<user> 不作为正文人物进入。\n    基础信息:\n      check:\n        - 姓名、性别、身份、目标与编辑器关系以已确认表单和剧情事实为准。\n        - 年龄为单一数字时写 0~200；年龄阶段写入补充设定，不得静默改成猜测数字。\n    外貌:\n      check:\n        - 记录稳定可见外貌；首次建档、永久变化或设定补全时更新，避免低信息占位。\n    性格:\n      check:\n        - 底色记录稳定行为模式，主色调记录压力或亲密情境下的表现。\n    补充设定:\n      check:\n        - 只保留玩家确认的主角补充与当前处境；主角关闭时保持空字符串。\n    穿着:\n      check:\n        - 服装、遮蔽与配饰变化时按字段更新；配饰确实不存在时可写“无”。\n    私密状态:\n      check:\n        - 每次更新先检查启用的成年主角。若 /主角/私密状态 为空或缺项，本轮按 /主角/基础信息/性别 补齐标准部位，不等待事件触发。\n        - 与下方成年 NPC 共用部位集合、双字段和质量要求。缺部位用 insert，已有部位只 replace 缺漏或变化的具体字段，保留有效内容。\n        - 主角关闭时跳过。主角与 NPC 的私密档案都只为已确认成年且性别明确的角色建立和维护。\n  NPC序列:\n    check:\n      - 有稳定姓名、持续互动或会影响剧情的角色加入；离场角色保留至明确失效。\n      - 新角色首次建档时补齐基础信息、外貌、性格、状态、穿着和当前想法。已确认成年的角色按性别建立私密档案。\n      - 后续只更新真实变化的字段，名称使用剧情中最稳定的称呼。\n    基础信息:\n      年龄:\n        type: number\n        range: -1~200\n      好感度:\n        type: number\n        range: 0~100\n        check:\n          - 仅表示该 NPC 对 <user> 的关系变化，按事件幅度渐进调整。\n    ${NPC名称}.私密状态.${部位名称}.${外观描述|当前状态}:\n      check:\n        - 私密状态在变量结构中保持为动态部位对象；以下部位集合属于建档与维护要求，不是 Schema 校验中的固定必填键。\n        - 根据 /NPC序列/${NPC名称}/基础信息/性别 选择部位集合，不得把不同性别的标准部位混合生成。\n        - 女性 NPC 的标准部位为【脸部、口部、手部、乳房、乳头、小穴、臀部、肛门、足部】。\n        - 男性 NPC 的标准部位为【阴茎、阴囊】。\n        - 性别尚未明确为女性或男性时，先补齐基础信息中的性别，再建立私密状态，不根据外貌或姓名猜测。\n        - 成年 NPC 首次建档时必须一次建立其性别对应的全部标准部位，每个部位同时填写【外观描述】与【当前状态】。\n        - 私密状态是面向玩家的全知身体档案，不受叙事视角、衣物遮挡、角色是否主动展示或现场观察角度限制；当前实际在场的 NPC 没有面向变量层的身体隐私。\n        - 当前实际登场的旧 NPC 若缺少其性别对应的标准部位，本轮只使用 insert 补入缺失部位的完整对象；不得整段 replace 私密状态，也不批量补写当前未登场的 NPC。\n        - 禁止使用“胸部”“阴部”“下体”“生殖器”“脚部”等概括键代替标准键。女性的【乳房】与【乳头】、【小穴】与【肛门】分别记录；男性的【阴茎】与【阴囊】分别记录。\n        - 旧概括键不计入标准部位。旧键存在时先依据其中的有效信息 insert 对应标准键：女性的“胸部”迁移为“乳房”，“阴部”“下体”“生殖器”迁移为“小穴”，“脚部”迁移为“足部”；男性的“下体”“生殖器”仅作为分别补建“阴茎”“阴囊”的参考。标准键补建成功后，在同组 JSONPatch 中 remove 已存在的旧概括键。\n        - 【外观描述】记录衣物之下可长期延续的身体本身，每个部位使用二至四句、至少六十个汉字，覆盖形状与比例、颜色与肤质、局部结构、个体辨识特征中的至少三类；只有外观发生持久改变或旧内容不合格时才更新。\n        - 【当前状态】记录此刻衣物或外物之下的实际身体状态，每个部位使用二至四句、至少六十个汉字；必须包含身体本身的即时状态，并结合姿态造成的形变或牵拉、接触与受压或摩擦、温度与湿润程度、汗液或分泌物及残留痕迹等至少四类适用事实。\n        - 脸部、口部、手部与足部同样采用具有感官吸引力和情色张力的细腻身体描写，不得降格为普通外貌摘要。\n        - 衣物遮蔽只能作为当前状态中的一个信息点，禁止用衣物包裹情况代替身体本身；应基于既有外貌、体型、服装、动作和上下文进行连贯、具体的全知补全。\n        - 采用直白、细腻、情色化且富有窥视感的身体档案语气，使用直接身体词汇和具体感官事实，避免含蓄代称、纯医学报告式表达和空泛抒情。\n        - 禁止使用“待记录”“未知”“普通”“正常”“无异常”“静息”“照片中未见”“不可见”“隐藏在衣物下”“未观察到”等低信息或回避性内容。\n        - 部位状态因动作、换装、清洁、受伤、刺激、接触、体液或环境发生变化时，只更新对应部位的【当前状态】；未变化的部位不重复输出。\n        - 当前在场 NPC 的字段为空、少于六十个汉字、只描述衣物、使用回避性措辞或缺少规定信息维度时，视为无效旧值；本轮使用 replace 主动重写对应字段，不等待该部位再次发生剧情变化。\n        - 输出前逐项自检：标准键集合与性别严格匹配、旧概括键迁移完毕、每个标准部位的两个字段均达到长度和信息维度、当前状态明确穿透衣物记录身体本身；任一条件未满足时继续补全后再输出。\n  现实编辑器:\n    是否显现:\n      type: boolean\n      check:\n        - 只表示当前运行时是否显现；固定表现形式、可见边界、作用域与限制读取当前聊天 Chat Lore。\n    状态:\n      check:\n        - 只在正常、维护中、待机之间按剧情或系统状态切换。\n  生效规则:\n    世界规则:\n      check:\n        - 记录作用于整个世界和公共场景的已签发规则；玩家修改后同步，AI 不得凭空增删。\n    区域规则:\n      check:\n        - 顶层键是明确空间边界，离开区域后不继续施加该区域即时约束。\n    个人规则:\n      check:\n        - 顶层键是稳定对象名，只影响被点名对象，不辐射其他角色。\n    通用:\n      - 规则变更使用\n        /生效规则/世界规则/{规则名}、/生效规则/区域规则/{区域名}/{规则名}、/生效规则/个人规则/{对象名}/{规则名}。\n      - <status_current_rule_changes> 非空时，列出的变更已经写入变量，不得在同一轮重复发出同一命令。\n      - 固定 Chat Lore 不是 MVU 根，不得用 JSON Patch 伪造或覆盖固定设定。",
+          "content": "---\n变量更新规则:\n  来源边界:\n    - Character Lore 提供通用协议；当前聊天 Chat Lore 提供本会话固定世界、叙事与现实编辑器机制。\n    - MVU 只记录运行状态。固定世界观、叙事文风、编辑器权限与限制不得写入变量树。\n    - 开场签发由界面根据已确认表单生成字面量 UpdateVariable；后续回复只更新剧情真实发生的变化。\n  当前场景:\n    地点:\n      check:\n        - 一级区域、二级区域、三级地点分别记录层级地点；移动时只更新发生变化的层级。\n        - 未生成前保持“待生成”，不得用一整串自然语言替换地点对象。\n    日期:\n      年月日:\n        type: number\n        check:\n          - 开场从 null 写入具体数字；之后只在剧情真实跨日或日期变化时更新对应字段。\n    时间:\n      时分:\n        type: number\n        check:\n          - 开场从 null 写入具体数字；按移动、休息、对话与事件合理推进，只更新变化字段。\n  主角:\n    启用:\n      type: boolean\n      check:\n        - 只由玩家开场表单的签发结果或明确剧情配置改变。\n        - 为 false 时主角档案保持空值，<user> 不作为正文人物进入。\n    基础信息:\n      check:\n        - 姓名、性别、身份、目标与编辑器关系以已确认表单和剧情事实为准。\n        - 年龄为单一数字时写 0~200；年龄阶段写入补充设定，不得静默改成猜测数字。\n    外貌:\n      check:\n        - 记录稳定可见外貌；首次建档、永久变化或设定补全时更新，避免低信息占位。\n    性格:\n      check:\n        - 底色记录稳定行为模式，主色调记录压力或亲密情境下的表现。\n    补充设定:\n      check:\n        - 只保留玩家确认的主角补充与当前处境；主角关闭时保持空字符串。\n    穿着:\n      check:\n        - 服装、遮蔽与配饰变化时按字段更新；配饰确实不存在时可写“无”。\n    私密状态:\n      check:\n        - 每次更新先检查启用的成年主角。若 /主角/私密状态 为空或缺项，本轮按 /主角/基础信息/性别 补齐标准部位，不等待事件触发。\n        - 与下方成年 NPC 共用部位集合、双字段和质量要求。缺部位用 insert，已有部位只 replace 缺漏或变化的具体字段，保留有效内容。\n        - 主角关闭时跳过。主角与 NPC 的私密档案都只为已确认成年且性别明确的角色建立和维护。\n  NPC序列:\n    check:\n      - 有稳定姓名、持续互动或会影响剧情的角色加入；离场角色保留至明确失效。\n      - 新角色首次建档时补齐基础信息、外貌、性格、状态、穿着和当前想法。已确认成年的角色按性别建立私密档案。\n      - 后续只更新真实变化的字段，名称使用剧情中最稳定的称呼。\n    基础信息:\n      年龄:\n        type: number\n        range: -1~200\n      好感度:\n        type: number\n        range: 0~100\n        check:\n          - 仅表示该 NPC 对 <user> 的关系变化，按事件幅度渐进调整。\n    ${NPC名称}.私密状态.${部位名称}.${外观描述|当前状态}:\n      check:\n        - 私密状态在变量结构中保持为动态部位对象；以下部位集合属于建档与维护要求，不是 Schema 校验中的固定必填键。\n        - 根据 /NPC序列/${NPC名称}/基础信息/性别 选择部位集合，不得把不同性别的标准部位混合生成。\n        - 女性 NPC 的标准部位为【脸部、口部、手部、乳房、乳头、小穴、臀部、肛门、足部】。\n        - 男性 NPC 的标准部位为【阴茎、阴囊】。\n        - 性别尚未明确为女性或男性时，先补齐基础信息中的性别，再建立私密状态，不根据外貌或姓名猜测。\n        - 成年 NPC 首次建档时必须一次建立其性别对应的全部标准部位，每个部位同时填写【外观描述】与【当前状态】。\n        - 私密状态是面向玩家的全知身体档案，不受叙事视角、衣物遮挡、角色是否主动展示或现场观察角度限制；当前实际在场的 NPC 没有面向变量层的身体隐私。\n        - 当前实际登场的旧 NPC 若缺少其性别对应的标准部位，本轮只使用 insert 补入缺失部位的完整对象；不得整段 replace 私密状态，也不批量补写当前未登场的 NPC。\n        - 禁止使用“胸部”“阴部”“下体”“生殖器”“脚部”等概括键代替标准键。女性的【乳房】与【乳头】、【小穴】与【肛门】分别记录；男性的【阴茎】与【阴囊】分别记录。\n        - 旧概括键不计入标准部位。旧键存在时先依据其中的有效信息 insert 对应标准键：女性的“胸部”迁移为“乳房”，“阴部”“下体”“生殖器”迁移为“小穴”，“脚部”迁移为“足部”；男性的“下体”“生殖器”仅作为分别补建“阴茎”“阴囊”的参考。标准键补建成功后，在同组 JSONPatch 中 remove 已存在的旧概括键。\n        - 【外观描述】记录衣物之下可长期延续的身体本身，每个部位使用二至四句、至少六十个汉字，覆盖形状与比例、颜色与肤质、局部结构、个体辨识特征中的至少三类；只有外观发生持久改变或旧内容不合格时才更新。\n        - 【当前状态】记录此刻衣物或外物之下的实际身体状态，每个部位使用二至四句、至少六十个汉字；必须包含身体本身的即时状态，并结合姿态造成的形变或牵拉、接触与受压或摩擦、温度与湿润程度、汗液或分泌物及残留痕迹等至少四类适用事实。\n        - 脸部、口部、手部与足部同样采用具有感官吸引力和情色张力的细腻身体描写，不得降格为普通外貌摘要。\n        - 衣物遮蔽只能作为当前状态中的一个信息点，禁止用衣物包裹情况代替身体本身；应基于既有外貌、体型、服装、动作和上下文进行连贯、具体的全知补全。\n        - 采用直白、细腻、情色化且富有窥视感的身体档案语气，使用直接身体词汇和具体感官事实，避免含蓄代称、纯医学报告式表达和空泛抒情。\n        - 禁止使用“待记录”“未知”“普通”“正常”“无异常”“静息”“照片中未见”“不可见”“隐藏在衣物下”“未观察到”等低信息或回避性内容。\n        - 部位状态因动作、换装、清洁、受伤、刺激、接触、体液或环境发生变化时，只更新对应部位的【当前状态】；未变化的部位不重复输出。\n        - 当前在场 NPC 的字段为空、少于六十个汉字、只描述衣物、使用回避性措辞或缺少规定信息维度时，视为无效旧值；本轮使用 replace 主动重写对应字段，不等待该部位再次发生剧情变化。\n        - 输出前逐项自检：标准键集合与性别严格匹配、旧概括键迁移完毕、每个标准部位的两个字段均达到长度和信息维度、当前状态明确穿透衣物记录身体本身；任一条件未满足时继续补全后再输出。\n  现实编辑器:\n    是否显现:\n      type: boolean\n      check:\n        - 只表示当前运行时是否显现；固定表现形式、可见边界、作用域与限制读取当前聊天 Chat Lore。\n    状态:\n      check:\n        - 只在正常、维护中、待机之间按剧情或系统状态切换。",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,
@@ -727,7 +744,7 @@
           "keys": [],
           "secondary_keys": [],
           "comment": "[mvu_update]变量输出格式",
-          "content": "---\n变量输出格式:\n  rule:\n    - 每次需要更新运行状态时，在回复末尾输出合法 JSON 数组形式的 JSONPatch，并包在 UpdateVariable 中。\n    - 合法根路径严格为 /当前场景、/主角、/NPC序列、/现实编辑器、/生效规则。\n    - 当前聊天 Chat Lore 承载固定世界、叙事和现实编辑器设定；不要把固定设定复制进 MVU。\n    - 变量路径必须逐段复制当前变量树中的中文字段名；禁止翻译、缩写、camelCase 或改变 NPC 原名。\n    - 时间按 /当前场景/日期/年、/当前场景/日期/月、/当前场景/日期/日、/当前场景/时间/时、/当前场景/时间/分 分段更新。\n    - 地点按 /当前场景/地点/一级区域、/当前场景/地点/二级区域、/当前场景/地点/三级地点 分段更新。\n    - 私密状态只维护已确认成年且性别明确的角色。先检查启用的主角，再检查在场 NPC，两者分别处理。\n    - 主角缺部位时 insert /主角/私密状态/{部位名称}，value 同时包含外观描述与当前状态。已有部位只 replace /主角/私密状态/{部位名称}/{外观描述|当前状态} 中需要补齐或更新的字段。禁止整段替换主角档案。\n    - NPC 档案按字段更新；私密状态按 /NPC序列/{NPC名称}/私密状态/{部位名称}/{外观描述|当前状态} 更新。\n    - 新 NPC 首次建档时，使用 insert 写入完整 NPC 对象，其中已成年且性别明确的 NPC 私密状态一次包含其性别对应的全部标准部位。\n    - 已有 NPC 缺少某个标准部位时，使用 insert 写入 /NPC序列/{NPC名称}/私密状态/{部位名称}，value\n      必须同时包含外观描述与当前状态。\n    - 旧概括键不等于标准键。当前在场 NPC 存在“胸部”“阴部”“下体”“生殖器”“脚部”等旧键时，先 insert 对应的完整标准部位，再 remove 已存在的旧键；禁止只改键名而沿用低信息内容。\n    - 当前在场 NPC 的既有字段为空、少于六十个汉字、只有衣物遮蔽信息或包含回避性措辞时，使用 replace 重写该具体字段；这属于档案纠错，不受“未发生新变化”限制。\n    - 已存在部位发生状态变化时，只 replace /NPC序列/{NPC名称}/私密状态/{部位名称}/当前状态；只有常态外观发生持久改变时才\n      replace 对应外观描述。\n    - 禁止为了补齐或更新单个部位而 replace 整个 /NPC序列/{NPC名称}/私密状态。\n    - /现实编辑器 只允许更新 是否显现、状态；固定机制和限制不在变量中。\n    - 规则按 /生效规则/世界规则/{规则名}、/生效规则/区域规则/{区域名}/{规则名}、/生效规则/个人规则/{对象名}/{规则名}\n      分段更新。\n    - replace、delta、remove 的目标必须存在；insert 的父路径必须存在；不得整段覆盖无关根。\n    - <status_current_rule_changes> 非空时，其中列出的规则已由玩家或插件写入，禁止重复输出。\n    - 不要更新字段名以 _ 开头的只读字段。\n  format: |-\n    <UpdateVariable>\n    <Analysis>使用中文，不超过80字。说明时间推进、变量变化和原因；字段名保持原始中文。</Analysis>\n    <JSONPatch>\n    []\n    </JSONPatch>\n    </UpdateVariable>",
+          "content": "---\n变量输出格式:\n  rule:\n    - 每次需要更新运行状态时，在回复末尾输出合法 JSON 数组形式的 JSONPatch，并包在 UpdateVariable 中。\n    - 合法根路径严格为 /当前场景、/主角、/NPC序列、/现实编辑器。\n    - 当前聊天 Chat Lore 承载固定世界、叙事和现实编辑器设定；不要把固定设定复制进 MVU。\n    - 变量路径必须逐段复制当前变量树中的中文字段名；禁止翻译、缩写、camelCase 或改变 NPC 原名。\n    - 时间按 /当前场景/日期/年、/当前场景/日期/月、/当前场景/日期/日、/当前场景/时间/时、/当前场景/时间/分 分段更新。\n    - 地点按 /当前场景/地点/一级区域、/当前场景/地点/二级区域、/当前场景/地点/三级地点 分段更新。\n    - 私密状态只维护已确认成年且性别明确的角色。先检查启用的主角，再检查在场 NPC，两者分别处理。\n    - 主角缺部位时 insert /主角/私密状态/{部位名称}，value 同时包含外观描述与当前状态。已有部位只 replace /主角/私密状态/{部位名称}/{外观描述|当前状态} 中需要补齐或更新的字段。禁止整段替换主角档案。\n    - NPC 档案按字段更新；私密状态按 /NPC序列/{NPC名称}/私密状态/{部位名称}/{外观描述|当前状态} 更新。\n    - 新 NPC 首次建档时，使用 insert 写入完整 NPC 对象，其中已成年且性别明确的 NPC 私密状态一次包含其性别对应的全部标准部位。\n    - 已有 NPC 缺少某个标准部位时，使用 insert 写入 /NPC序列/{NPC名称}/私密状态/{部位名称}，value\n      必须同时包含外观描述与当前状态。\n    - 旧概括键不等于标准键。当前在场 NPC 存在“胸部”“阴部”“下体”“生殖器”“脚部”等旧键时，先 insert 对应的完整标准部位，再 remove 已存在的旧键；禁止只改键名而沿用低信息内容。\n    - 当前在场 NPC 的既有字段为空、少于六十个汉字、只有衣物遮蔽信息或包含回避性措辞时，使用 replace 重写该具体字段；这属于档案纠错，不受“未发生新变化”限制。\n    - 已存在部位发生状态变化时，只 replace /NPC序列/{NPC名称}/私密状态/{部位名称}/当前状态；只有常态外观发生持久改变时才\n      replace 对应外观描述。\n    - 禁止为了补齐或更新单个部位而 replace 整个 /NPC序列/{NPC名称}/私密状态。\n    - /现实编辑器 只允许更新 是否显现、状态；固定机制和限制不在变量中。\n    - replace、delta、remove 的目标必须存在；insert 的父路径必须存在；不得整段覆盖无关根。\n    - 不要更新字段名以 _ 开头的只读字段。\n  format: |-\n    <UpdateVariable>\n    <Analysis>使用中文，不超过80字。说明时间推进、变量变化和原因；字段名保持原始中文。</Analysis>\n    <JSONPatch>\n    []\n    </JSONPatch>\n    </UpdateVariable>",
           "constant": true,
           "selective": false,
           "insertion_order": 14720,

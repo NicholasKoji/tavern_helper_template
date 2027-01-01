@@ -18,11 +18,11 @@
         <input v-model="editor.其他知情人" type="text" maxlength="90" placeholder="填写角色名，例如苏晴、林姐" />
       </label>
       <div v-if="editor.知晓范围 || outside" class="operator">
-        <strong>{{ outside ? '仅由屏幕外的玩家修改规则' : '由剧情中的主角下令' }}</strong>
+        <strong>{{ outside ? '仅由屏幕外的玩家修改现实' : '由剧情中的主角下令' }}</strong>
         <p>
           {{
             outside
-              ? '包括主角在内，所有角色都不知道编辑器存在。编辑器不会在剧情里显现或自行修改规则。'
+              ? '包括主角在内，所有角色都不知道编辑器存在。编辑器不会在剧情里显现或自行改变现实。'
               : editor.知晓范围 === '仅主角'
                 ? '其他人只能接触到改动后的现实。'
                 : '其他知情人也不能操作编辑器。'
@@ -63,7 +63,7 @@
         </select></label
       >
       <label class="line">只在主角下令时修改现实<input type="checkbox" v-model="manual" /></label>
-      <p v-if="manual" class="hint">主角不下令，编辑器就不主动修改规则。已有规则继续生效。</p>
+      <p v-if="manual" class="hint">主角不下令，编辑器就不主动改变现实。已启用的设定继续生效。</p>
       <label v-else class="line"
         >自主执行<select v-model="editor.自主执行">
           <option v-for="opt in editorAutonomyOptions.slice(1)" :key="opt.value" :value="opt.value">
@@ -111,17 +111,9 @@
       <label v-if="form.主角.启用" class="line"
         >主角也受改动影响<input v-model="editor.主角受影响" type="checkbox" true-value="是" false-value="否"
       /></label>
-      <div class="line">
-        <span>修改范围</span>
-        <div class="row">
-          <label v-for="scope in editorScopes" :key="scope.value" class="check" :title="scope.description"
-            ><input v-model="editor.可修改范围" type="checkbox" :value="scope.value" />{{ scope.value }}</label
-          >
-        </div>
-      </div>
     </fieldset>
     <details>
-      <summary>试改一条常识</summary>
+      <summary>记忆设置示例</summary>
       <div class="sample">
         <div class="field-heading">
           <small>全城试改 · 临海市</small
@@ -151,7 +143,6 @@ const props = defineProps<{
   form: OpeningFormSnapshot;
   aiBusyKey: string;
   editorFormOptions: string[];
-  editorScopes: Array<{ value: string; label: string; description: string }>;
   editorSyncOptions: string[];
   editorMemoryOptions: string[];
   editorAutonomyOptions: Array<{ value: string; label: string }>;

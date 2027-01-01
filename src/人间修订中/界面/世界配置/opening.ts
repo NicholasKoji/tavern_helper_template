@@ -1,6 +1,6 @@
 import type { WorldEntry } from './world-building';
 
-export type EditorScope = '世界' | '区域' | '个人';
+import type { Setting } from '../settings';
 
 export type OpeningDateSnapshot = {
   年: string;
@@ -50,6 +50,7 @@ export type OpeningFormSnapshot = {
   让现实编辑器参与世界观生成: boolean;
   故事起始日期: OpeningDateSnapshot;
   世界设定: WorldEntry[];
+  构建设定: Setting[];
   主角: {
     启用: boolean;
     性别: string;
@@ -82,7 +83,6 @@ export type OpeningFormSnapshot = {
     可见范围?: '仅主角可见' | '知情人可见' | '任何人都不可见';
     表现形式: string;
     可见与知晓: string;
-    可修改范围: EditorScope[];
     常识同步: string;
     记忆保留: string;
     主角受影响: string;
@@ -107,7 +107,7 @@ export const CHAT_LORE_NAMES = {
 
 export type JsonPatchOperation = {
   op: 'replace';
-  path: '/当前场景' | '/主角' | '/NPC序列' | '/现实编辑器' | '/生效规则';
+  path: '/当前场景' | '/主角' | '/NPC序列' | '/现实编辑器';
   value: Record<string, unknown>;
 };
 
@@ -127,11 +127,6 @@ const text = (value: unknown, fallback = ''): string => {
 };
 
 const optionalText = (value: unknown): string => String(value ?? '').trim();
-
-function list(value: unknown, fallback = ''): string {
-  if (!Array.isArray(value) || value.length === 0) return fallback;
-  return value.map(item => text(item)).join('、');
-}
 
 function section(title: string, rows: Array<[string, unknown]>): string {
   const filled = rows.filter(([, value]) => optionalText(value));
@@ -204,7 +199,6 @@ export function buildEditorChatLoreContent(snapshot: OpeningFormSnapshot): strin
     section('出现与边界', [
       ['表现形式', editor.表现形式],
       ['可见、使用与知晓', editor.可见与知晓],
-      ['可修改范围', list(editor.可修改范围)],
       ['常识同步', editor.常识同步],
       ['记忆保留', editor.记忆保留],
     ]),
@@ -214,7 +208,7 @@ export function buildEditorChatLoreContent(snapshot: OpeningFormSnapshot): strin
       ['限制与代价', editor.限制与代价],
       ['自然语言修改', editor.自然语言修改],
     ]),
-    '固定权限：玩家可以签发 /生效规则 中允许的世界、区域和个人规则；现实编辑器自身的权限与卸载边界不接受改写。',
+    '玩家确认的设定由本聊天世界书分组保存，勿用变量指令增删。区分编辑器的知晓范围和每组设定的知情边界。原本如此的设定独立于编辑器存在。',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -398,7 +392,6 @@ export function buildOpeningState(
           snapshot.现实编辑器.可见范围 !== '任何人都不可见'),
       状态: '正常',
     },
-    生效规则: { 世界规则: {}, 区域规则: {}, 个人规则: {} },
   };
 }
 
@@ -412,7 +405,6 @@ export function buildOpeningJsonPatch(
     { op: 'replace', path: '/主角', value: state.主角 as Record<string, unknown> },
     { op: 'replace', path: '/NPC序列', value: state.NPC序列 as Record<string, unknown> },
     { op: 'replace', path: '/现实编辑器', value: state.现实编辑器 as Record<string, unknown> },
-    { op: 'replace', path: '/生效规则', value: state.生效规则 as Record<string, unknown> },
   ];
 }
 
@@ -420,7 +412,7 @@ export function buildOpeningUpdateVariable(snapshot: OpeningFormSnapshot, option
   const patch = buildOpeningJsonPatch(snapshot, options);
   return [
     '<UpdateVariable>',
-    '<Analysis>开场签发：写入当前场景、主角、NPC序列、现实编辑器动态状态和生效规则初值；现实编辑器保持生效。</Analysis>',
+    '<Analysis>开场签发：写入当前场景、主角、NPC序列和现实编辑器动态状态。设定由聊天世界书保存。</Analysis>',
     '<JSONPatch>',
     JSON.stringify(patch, null, 2),
     '</JSONPatch>',
@@ -437,13 +429,13 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-const OPENING_ROOTS = ['当前场景', '主角', 'NPC序列', '现实编辑器', '生效规则'] as const;
+const OPENING_ROOTS = ['当前场景', '主角', 'NPC序列', '现实编辑器'] as const;
 
 export function normalizeOpeningMvuData<T extends Record<string, any>>(oldData: T): T {
   const statData = oldData.stat_data ?? {};
   const { 摘要: _summary, ...scene } = statData.当前场景 ?? {};
   const { 当前状态: _state, ...protagonist } = statData.主角 ?? {};
-  const { 最近反馈: _feedback, ...legacyEditor } = statData.现实编辑器 ?? {};
+  const { 最近反馈: _feedback, 生效规则: _legacyRules, ...legacyEditor } = statData.现实编辑器 ?? {};
   return {
     ...clone(oldData),
     stat_data: {
@@ -451,7 +443,6 @@ export function normalizeOpeningMvuData<T extends Record<string, any>>(oldData: 
       主角: protagonist,
       NPC序列: statData.NPC序列 ?? {},
       现实编辑器: legacyEditor,
-      生效规则: statData.生效规则 ?? legacyEditor.生效规则 ?? {},
     },
   };
 }

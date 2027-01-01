@@ -1,15 +1,18 @@
 import { z } from 'zod';
+import { settingListSchema } from '../settings';
 import type { OpeningFormSnapshot } from './opening';
 import { worldEntrySchema } from './world-building';
 
-export const OPENING_PLAN_SCHEMA_VERSION = 5 as const;
-export const OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v5';
+export const OPENING_PLAN_SCHEMA_VERSION = 6 as const;
+export const OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v6';
+export const V5_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v5';
 export const V4_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v4';
 export const V3_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v3';
 export const LEGACY_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v1';
 export const PREVIOUS_OPENING_PLAN_STORAGE_KEY = '人间修订中:开场配置方案库:v2';
 export const OPENING_PLAN_STORAGE_KEYS = [
   OPENING_PLAN_STORAGE_KEY,
+  V5_OPENING_PLAN_STORAGE_KEY,
   V4_OPENING_PLAN_STORAGE_KEY,
   V3_OPENING_PLAN_STORAGE_KEY,
   PREVIOUS_OPENING_PLAN_STORAGE_KEY,
@@ -19,7 +22,6 @@ const MAX_PLANS = 100;
 const MAX_TEXT_LENGTH = 16000;
 
 const textField = z.string().max(MAX_TEXT_LENGTH);
-const editorScope = z.enum(['世界', '区域', '个人']);
 const dateYearField = z.string().regex(/^\d{0,4}$/, '年份只能包含 0-4 位数字');
 const datePartField = z.string().regex(/^\d{0,2}$/, '月份和日期只能包含 0-2 位数字');
 const clothingSchema = z
@@ -72,6 +74,7 @@ export const openingFormSnapshotSchema = z
   .object({
     让现实编辑器参与世界观生成: z.boolean(),
     故事起始日期: openingDateSchema,
+    构建设定: settingListSchema.default([]),
     世界设定: z
       .array(worldEntrySchema)
       .refine(entries => new Set(entries.map(entry => entry.标题)).size === entries.length, '世界设定不能重名'),
@@ -116,7 +119,6 @@ export const openingFormSnapshotSchema = z
         可见范围: z.enum(['仅主角可见', '知情人可见', '任何人都不可见']).optional(),
         表现形式: textField,
         可见与知晓: textField,
-        可修改范围: z.array(editorScope).max(3),
         常识同步: textField,
         记忆保留: textField,
         主角受影响: textField,
@@ -321,12 +323,22 @@ const openingPlanMigrations: Record<number, Migration> = {
   2: migrateOpeningPlanV2,
   3: migrateOpeningPlanV3,
   4: migrateOpeningPlanV4,
+  5(value) {
+    const snapshot = asRecord(value.表单快照, 'v5 表单快照');
+    const { 可修改范围: _scope, ...editor } = asRecord(snapshot.现实编辑器, 'v5 编辑器');
+    return {
+      ...value,
+      schemaVersion: 6,
+      表单快照: { ...snapshot, 现实编辑器: editor, 构建设定: snapshot.构建设定 ?? [] },
+    };
+  },
 };
 const openingPlanLibraryMigrations: Record<number, Migration> = {
   1: migratePlanLibrary,
   2: migratePlanLibrary,
   3: migratePlanLibrary,
   4: migratePlanLibrary,
+  5: migratePlanLibrary,
 };
 
 function migratePlanLibrary(value: RecordLike): RecordLike {

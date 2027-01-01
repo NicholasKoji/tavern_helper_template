@@ -13,13 +13,13 @@ const assets = [
   {
     source: 'dist/人间修订中/界面/世界配置/index.html',
     target: 'human-revision/world-config/index.html',
-    marker: 'human-revision-opening-v3',
+    marker: 'human-revision-opening-v4',
     contentType: 'text/html; charset=UTF-8',
   },
   {
     source: 'dist/人间修订中/界面/状态栏/index.html',
     target: 'human-revision/status/index.html',
-    marker: 'human-revision-status-v2',
+    marker: 'human-revision-status-v3',
     contentType: 'text/html; charset=UTF-8',
   },
   {

@@ -37,6 +37,9 @@ declare namespace z {
   export type output<T> = import('zod').output<T>;
 }
 
+// MVU 通过脚本加载时注册全局对象，接口声明见 @types/iframe/exported.mvu.d.ts。
+declare module 'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js' {}
+
 declare module 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js' {
   export function registerMvuSchema(
     schema: z.ZodType<Record<string, any>> | (() => z.ZodType<Record<string, any>>),

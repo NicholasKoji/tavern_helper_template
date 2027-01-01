@@ -169,17 +169,5 @@ export const Schema = z.object({
       状态: z.enum(['正常', '维护中', '待机']).prefault('待机'),
     })
     .prefault({}),
-
-  生效规则: z
-    .object({
-      世界规则: z.record(z.string().describe('规则名'), z.string().describe('规则内容')).prefault({}),
-      区域规则: z
-        .record(z.string().describe('区域名'), z.record(z.string().describe('规则名'), z.string().describe('规则内容')))
-        .prefault({}),
-      个人规则: z
-        .record(z.string().describe('对象名'), z.record(z.string().describe('规则名'), z.string().describe('规则内容')))
-        .prefault({}),
-    })
-    .prefault({}),
 });
 export type Schema = z.output<typeof Schema>;

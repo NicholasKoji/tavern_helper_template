@@ -4,6 +4,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
 import lodash from 'lodash';
+import YAML from 'yaml';
 import {
   applyOpeningPatchToMvuData,
   appendOpeningUpdateVariable,
@@ -35,6 +36,7 @@ import {
   serializeOpeningPlan,
   readOpeningPlans,
   writeOpeningPlans,
+  V5_OPENING_PLAN_STORAGE_KEY,
   V4_OPENING_PLAN_STORAGE_KEY,
   V3_OPENING_PLAN_STORAGE_KEY,
   OPENING_PLAN_STORAGE_KEY,
@@ -46,6 +48,15 @@ import {
 import { privateStatusPartsForGender } from '../src/人间修订中/界面/private-status';
 import { reviseWorld } from '../src/人间修订中/界面/世界配置/world-building';
 import { castContext, parseCast, selectCast } from '../src/人间修订中/界面/世界配置/character-creation';
+
+import { blankSetting, openingClues, reviseSetting } from '../src/人间修订中/界面/settings';
+import {
+  mergeSettings,
+  readSettings,
+  groupsMatch,
+  loadSettings,
+  saveSetting,
+} from '../src/人间修订中/界面/setting-lore';
 
 const legacySnapshot = {
   让现实编辑器参与世界观生成: true,
@@ -134,7 +145,16 @@ assert.deepEqual(sparseState.当前场景.时间, { 时: 0, 分: 5 });
 assert.ok(!('摘要' in sparseState.当前场景));
 assert.ok(!('最近反馈' in sparseState.现实编辑器));
 const plan = createOpeningPlan('开场回读', '', sparse, new Date('2026-01-01T00:00:00Z'));
-assert.equal(plan.schemaVersion, 5);
+assert.equal(plan.schemaVersion, 6);
+assert.deepEqual(snapshot.构建设定, []);
+assert.ok(!('可修改范围' in snapshot.现实编辑器));
+const { 构建设定: _groups, ...oldSnapshot } = sparse;
+const v5Plan = {
+  ...plan,
+  schemaVersion: 5,
+  表单快照: { ...oldSnapshot, 现实编辑器: { ...sparse.现实编辑器, 可修改范围: ['区域'] } },
+};
+assert.deepEqual(parseOpeningPlan(v5Plan), plan);
 assert.ok(!('叙事偏好' in snapshot));
 assert.ok(snapshot.主角.补充设定.includes(legacySnapshot.体验与叙事方向.主角处境));
 const { 世界设定: _world, ...base } = sparse;
@@ -192,6 +212,7 @@ assert.deepEqual(migrated.表单快照.现实编辑器, snapshot.现实编辑器
 assert.deepEqual(migrated.表单快照.重要角色, snapshot.重要角色);
 assert.equal('体验与叙事方向' in migrated.表单快照, false);
 for (const [key, version, payload] of [
+  [V5_OPENING_PLAN_STORAGE_KEY, 5, v5Plan],
   [V4_OPENING_PLAN_STORAGE_KEY, 4, v4Plan],
   [V3_OPENING_PLAN_STORAGE_KEY, 3, v3Plan],
   [PREVIOUS_OPENING_PLAN_STORAGE_KEY, 2, v2Plan],
@@ -203,7 +224,7 @@ for (const [key, version, payload] of [
     setItem: (name: string, value: string) => entries.set(name, value),
   } as Storage;
   const loaded = readOpeningPlans(storage);
-  assert.equal(loaded[0].schemaVersion, 5);
+  assert.equal(loaded[0].schemaVersion, 6);
   assert.ok(!('叙事偏好' in loaded[0].表单快照));
   assert.equal(entries.has(OPENING_PLAN_STORAGE_KEY), false, 'opening a preview leaves storage alone');
   writeOpeningPlans(loaded, storage);
@@ -238,7 +259,7 @@ const worldPlan = createOpeningPlan('测试世界', '', { ...sparse, 世界设�
 const lore = buildChatLoreSpecs(parseOpeningPlanJson(serializeOpeningPlan(worldPlan)).表单快照)[0].content;
 assert.match(lore, /退潮课：每个孩子都能看懂潮汐/);
 assert.doesNotMatch(lore, /先聊学校|以前呢|海边小镇/);
-console.log('World edits, lore and v1-v4 plan migration: PASS');
+console.log('World edits, lore and v1-v5 plan migration: PASS');
 
 const noHero = castContext({ ...snapshot, 主角: { ...snapshot.主角, 启用: false } }, '不要带入');
 assert.equal(noHero.主角, null);
@@ -356,7 +377,7 @@ assert.match(closedSpecs[1].content, /每次修改都要留下可追溯的反馈
 assert.equal(REALITY_EDITOR_ENABLED, true);
 assert.equal(buildOpeningState(closedSnapshot, { protagonistName: '玩家' }).现实编辑器.是否显现, true);
 assert.equal(buildOpeningState(closedSnapshot, { protagonistName: '玩家' }).现实编辑器.状态, '正常');
-assert.match(buildOpeningUpdateVariable(closedSnapshot), /现实编辑器保持生效/);
+assert.match(buildOpeningUpdateVariable(closedSnapshot), /设定由聊天世界书保存/);
 
 const entries = upsertChatLoreEntries([], specs);
 assert.equal(entries.length, 2);
@@ -380,7 +401,7 @@ assert.equal(preservedUidEntries[0].uid, 731);
 const patch = buildOpeningJsonPatch(snapshot, { protagonistName: '玩家' });
 assert.deepEqual(
   patch.map(operation => operation.path),
-  ['/当前场景', '/主角', '/NPC序列', '/现实编辑器', '/生效规则'],
+  ['/当前场景', '/主角', '/NPC序列', '/现实编辑器'],
 );
 assert.ok(patch.every(operation => operation.op === 'replace'));
 const updateVariable = buildOpeningUpdateVariable(snapshot, { protagonistName: '玩家' });
@@ -391,6 +412,22 @@ assert.ok(updateVariable.includes(JSON.stringify(patch, null, 2)));
 const finalMessage = appendOpeningUpdateVariable('开场正文\\n<StatusPlaceHolderImpl/>', updateVariable);
 assert.ok(finalMessage.indexOf('开场正文') < finalMessage.indexOf('<UpdateVariable>'));
 assert.ok(finalMessage.endsWith('<StatusPlaceHolderImpl/>'));
+
+// 模型漏掉占位符时，只补完整回复的显示层，原有占位符与首楼不重复渲染。
+const regexes = YAML.parse(fs.readFileSync(path.resolve(__dirname, '../src/人间修订中/index.yaml'), 'utf8')).扩展字段
+  .正则;
+const fallback = regexes.find((item: any) => item.正则名称 === '[界面]补全状态栏占位');
+assert.deepEqual(fallback.来源, { 用户输入: false, AI输出: true });
+assert.deepEqual(fallback.作用于, { 仅格式显示: true, 仅格式提示词: false });
+assert.ok(regexes.indexOf(fallback) < regexes.findIndex((item: any) => item.正则名称 === '[折叠]完整变量更新'));
+const re = fallback.查找表达式;
+const fillStatus = (msg: string) =>
+  msg.replace(new RegExp(re.slice(1, re.lastIndexOf('/')), re.slice(re.lastIndexOf('/') + 1)), fallback.替换为);
+for (const msg of ['<game>山路</game>', '桥头\n<UpdateVariable>[]</UpdateVariable>']) {
+  assert.equal(fillStatus(msg), msg + '\n\n<StatusPlaceHolderImpl/>');
+  assert.equal(fillStatus(fillStatus(msg)), fillStatus(msg));
+}
+for (const msg of ['<game>未完成', '<WorldConfigurator/>', finalMessage]) assert.equal(fillStatus(msg), msg);
 
 const openingSource = fs.readFileSync(path.resolve(__dirname, '../src/人间修订中/界面/世界配置/opening.ts'), 'utf8');
 assert.equal(/\bnew Date\s*\(/.test(openingSource), false);
@@ -424,13 +461,66 @@ assert.ok(!('摘要' in normalized.stat_data.当前场景));
 assert.ok(!('当前状态' in normalized.stat_data.主角));
 assert.ok(!('最近反馈' in normalized.stat_data.现实编辑器));
 const next = applyOpeningPatchToMvuData(normalized, finalMessage);
-assert.deepEqual(Object.keys(next.stat_data).sort(), ['NPC序列', '主角', '当前场景', '现实编辑器', '生效规则']);
+assert.deepEqual(Object.keys(next.stat_data).sort(), ['NPC序列', '主角', '当前场景', '现实编辑器']);
 assert.deepEqual(next.stat_data, buildOpeningState(snapshot, { protagonistName: '玩家' }));
 assert.equal(next.stat_data.当前场景.地点.三级地点, '雾灯旧书店');
 assert.equal(next.stat_data.主角.基础信息.姓名, '玩家');
 assert.equal(next.stat_data.NPC序列.林澈.基础信息.姓名, '林澈');
 assert.equal(next.stat_data.现实编辑器.是否显现, true);
-assert.deepEqual(next.stat_data.生效规则, { 世界规则: {}, 区域规则: {}, 个人规则: {} });
+assert.ok(!('生效规则' in next.stat_data));
+const idea = {
+  名称: '山村',
+  简介: '山中聚落',
+  知情边界: '村民知道上次来客，旅人不知。',
+  开场线索: '山路岔道',
+  回应: '保留成因未知。',
+};
+const village = reviseSetting(blankSetting(false), {
+  ...idea,
+  改动: [
+    { 操作: '新增', 编号: 0, 标题: '来客', 内容: '路过的旅人误入。' },
+    { 操作: '新增', 编号: 0, 标题: '历史', 内容: '最近访客在1986年。' },
+  ],
+}).group;
+const changed = reviseSetting(village, {
+  ...idea,
+  改动: [{ 操作: '改写', 编号: 1, 标题: '来客', 内容: '旅人徒步迷路后误入。' }],
+}).group;
+assert.deepEqual(village.条目[1], changed.条目[1]);
+assert.equal(changed.条目[0].id, village.条目[0].id);
+assert.equal(village.条目[0].内容, '路过的旅人误入。');
+assert.throws(
+  () => reviseSetting(village, { ...idea, 改动: [{ 操作: '删除', 编号: 5, 标题: '', 内容: '' }] }),
+  /不存在/,
+);
+assert.deepEqual(openingClues([village]), [{ 生效方式: '原本如此', 开场可用: '山路岔道' }]);
+assert.deepEqual(
+  openingClues([
+    { ...village, 开场线索: '' },
+    { ...village, 启用: false },
+  ]),
+  [],
+);
+assert.equal(
+  openingClues([{ ...village, 开场线索: '', 知情边界: '' }])[0].开场可用,
+  village.条目.map(row => row.内容).join('\n'),
+);
+const other = { ...changed, id: 'other', 名称: '渡口', 启用: false };
+const previous = mergeSettings([{ uid: 1, name: '自建' }], [village, other]);
+previous[1].uid = 999;
+previous[1].extra!.custom = '外部信息';
+const refreshed = mergeSettings(previous, [changed]);
+assert.equal(refreshed[1].uid, 999);
+assert.equal(refreshed[1].extra!.custom, '外部信息');
+assert.deepEqual(readSettings(refreshed), [changed, other]);
+assert.ok(groupsMatch(refreshed, [other, changed]));
+assert.deepEqual(mergeSettings(refreshed, [], changed.id), [previous[0], ...previous.slice(3)]);
+assert.throws(() => readSettings(refreshed.slice(2)), /不完整/);
+assert.deepEqual(
+  parseOpeningPlan(structuredClone({ ...plan, 表单快照: { ...sparse, 构建设定: [changed] } })).表单快照.构建设定,
+  [changed],
+);
+assert.doesNotMatch(buildOpeningUpdateVariable({ ...snapshot, 构建设定: [village] }), /山村|最近访客/);
 
 async function testChatLoreTransactionRollback() {
   const runtime = globalThis as Record<string, any>;
@@ -472,11 +562,21 @@ async function testChatLoreTransactionRollback() {
   await assert.rejects(() => commitCurrentChatLore(snapshot), /simulated create failure/);
   assert.equal(worldbooks.has('另一会话新建的世界书'), true);
   runtime.getOrCreateChatWorldbook = create;
-  const mutation = await commitCurrentChatLore(snapshot);
+  const mutation = await commitCurrentChatLore({ ...snapshot, 构建设定: [village] });
   const createdEntries = worldbooks.get(mutation.worldbookName) ?? [];
   assert.equal(mutation.originalWorldbookName, null);
   assert.equal(mutation.worldbookCreated, true);
-  assert.equal(createdEntries.length, 2);
+  assert.equal(createdEntries.length, 4);
+  const view = await loadSettings();
+  runtime.updateWorldbookWith = async (name: string, updater: any) =>
+    runtime.createOrReplaceWorldbook(name, await updater(await runtime.getWorldbook(name)));
+  assert.deepEqual(view.groups, [village]);
+  createdEntries[3].content += ' 后续修改';
+  await assert.rejects(() => saveSetting(view, changed), /别处修改/);
+  createdEntries[3].content = createdEntries[3].content.replace(' 后续修改', '');
+  chatId = 'other-chat';
+  await assert.rejects(() => saveSetting(view, changed), /绑定已变化/);
+  chatId = 'test-chat';
   assert.ok(createdEntries.every(entry => Number.isInteger(entry.uid) && entry.uid >= 400));
   assert.ok(createdEntries.every(entry => entry.uid !== -1));
   const verified = await verifyChatLoreMutation(mutation);

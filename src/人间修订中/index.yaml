@@ -1,12 +1,12 @@
 # yaml-language-server: $schema=https://testingcf.jsdelivr.net/gh/StageDog/tavern_sync/dist/schema/character.zh.json
 # 这个配置文件仅作为使用同步脚本的提示. 同步脚本并不是必须使用, 但可以让你的角色卡完全做到自动更新, 具体请参考: https://stagedog.github.io/青空莉/工具经验/实时编写角色卡、世界书或预设/
 头像: 头像
-版本: 1.0.1
+版本: 1.1.0
 作者: NicholasKoji
 备注: >-
   用一句灵感构思世界，从酒馆人设生成主角，再让 AI 推荐有各自生活与关系的人物。
-  现实编辑器可以只由屏幕外的玩家操作，也可以交给主角。
-  直接开场、挑选开场或自定义第一幕均可使用当前酒馆预设，开局设定保存在本次聊天的世界书中。
+  在现实编辑器中写下想法，保留原文或让 AI 整理成设定。可以选择「原本如此」或「从现在改变」，并决定谁知道这些事。
+  直接开场、挑选开场或自定义第一幕均可使用当前酒馆预设，设定保存在本次聊天的世界书中。开场后可在状态栏继续编辑，翻回旧楼不会恢复旧版。
 
 第一条消息:
   - 文件: 第一条消息/0
@@ -211,7 +211,7 @@
 扩展字段:
   正则:
     - 正则名称: '[不发送]去除变量更新'
-      id: 2d2018ae-c085-4916-af05-6830110a8293
+      id: 7762a16c-5c08-4dd5-b1ea-a70a06577afb
       启用: true
       查找表达式: /<update(?:variable)?>(?:(?!.*<\/update(?:variable)?>).*$|.*<\/update(?:variable)?>)/gsi
       替换为: ''
@@ -223,8 +223,23 @@
         仅格式提示词: true
       最大深度: 3
 
+    - 正则名称: '[界面]补全状态栏占位'
+      id: 47fb186e-4f90-4300-9507-e7a56a5ea89f
+      启用: true
+      查找表达式: /^(?![\s\S]*<(?:StatusPlaceHolderImpl|WorldConfigurator)\s*\/>)(?=[\s\S]*<\/(?:game|update(?:variable)?)>)([\s\S]+)$/i
+      替换为: |-
+        $1
+
+        <StatusPlaceHolderImpl/>
+      来源:
+        用户输入: false
+        AI输出: true
+      作用于:
+        仅格式显示: true
+        仅格式提示词: false
+
     - 正则名称: '[折叠]变量更新中'
-      id: ea96523f-a1cc-4634-b9d2-f28531adca6c
+      id: ae7d9f24-9e7a-4273-b2ce-8c42d40b8747
       启用: true
       查找表达式: /<update(?:variable)?>(?!.*<\/update(?:variable)?>)\s*(.*)\s*$/gsi
       替换为: |-
@@ -241,7 +256,7 @@
         仅格式提示词: false
 
     - 正则名称: '[折叠]完整变量更新'
-      id: 06dec31f-c0a9-456c-8b88-1f9176a73039
+      id: 829eb5f3-9cc8-4810-adbd-8fd81f61da64
       启用: true
       查找表达式: /<update(?:variable)?>\s*(.*)\s*<\/update(?:variable)?>/gsi
       替换为: |-
@@ -258,17 +273,17 @@
         仅格式提示词: false
 
     - 正则名称: '[界面]状态栏'
-      id: b50d0bed-ff40-4a25-9ada-14feb4283324
+      id: ddad112a-fddc-4012-9055-1a5ddad4060f
       启用: true
       查找表达式: <StatusPlaceHolderImpl/>
       替换为: |-
         ```
         <body>
         <script>
-        const status_bar_revision = 'human-revision-status-v2';
+        const status_bar_revision = 'human-revision-status-v3';
         const status_bar_urls = [
-          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/界面/状态栏/index.html',
-          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.1/dist/人间修订中/界面/状态栏/index.html',
+          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/界面/状态栏/index.html',
+          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.1.0/dist/人间修订中/界面/状态栏/index.html',
         ];
         const mount_remote_html = html => {
           const parsed = new DOMParser().parseFromString(html, 'text/html');
@@ -314,17 +329,17 @@
         仅格式提示词: false
 
     - 正则名称: '[界面]世界配置'
-      id: 0f9d7c81-3a2b-4c5d-8e6f-7a1b2c3d4e5f
+      id: 445591fe-c646-4915-abfe-b4e36f1d69eb
       启用: true
       查找表达式: <WorldConfigurator/>
       替换为: |-
         ```
         <body>
         <script>
-        const world_config_revision = 'human-revision-opening-v3';
+        const world_config_revision = 'human-revision-opening-v4';
         const world_config_urls = [
-          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/界面/世界配置/index.html',
-          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.1/dist/人间修订中/界面/世界配置/index.html',
+          'https://cdn.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/界面/世界配置/index.html',
+          'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.1.0/dist/人间修订中/界面/世界配置/index.html',
         ];
         const mount_remote_html = html => {
           const parsed = new DOMParser().parseFromString(html, 'text/html');
@@ -370,7 +385,7 @@
         仅格式提示词: false
 
     - 正则名称: '[不发送]世界配置标签'
-      id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+      id: e32c9a9b-fd05-4546-a575-ed43f96d713a
       启用: true
       查找表达式: <WorldConfigurator/>
       替换为: （世界配置界面已加载，等待玩家完成配置后开始第一幕）
@@ -384,22 +399,22 @@
   酒馆助手:
     脚本库:
       - 名称: mvu
-        id: 22d70d1f-d0be-4061-911e-d0c57ab55053
+        id: 5eb5cccc-c5c0-4952-8570-bf90e278732f
         启用: true
         类型: 脚本
         内容: |-
           import 'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js';
 
       - 名称: 变量结构
-        id: f65ab164-4268-4366-8228-16af904c2251
+        id: b2db1ece-a360-4280-b8e7-03ea2f648803
         启用: true
         类型: 脚本
         内容: |-
           const variable_structure_urls = [
-            'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.0.1/dist/人间修订中/脚本/变量结构/index.js',
-            'https://fastly.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/脚本/变量结构/index.js',
-            'https://gcore.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/脚本/变量结构/index.js',
-            'https://testingcf.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.0.1/dist/人间修订中/脚本/变量结构/index.js',
+            'https://raw.githubusercontent.com/NicholasKoji/tavern_helper_template/human-revision-v1.1.0/dist/人间修订中/脚本/变量结构/index.js',
+            'https://fastly.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/脚本/变量结构/index.js',
+            'https://gcore.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/脚本/变量结构/index.js',
+            'https://testingcf.jsdelivr.net/gh/NicholasKoji/tavern_helper_template@human-revision-v1.1.0/dist/人间修订中/脚本/变量结构/index.js',
           ];
           const load_variable_structure = async () => {
             for (const url of variable_structure_urls) {

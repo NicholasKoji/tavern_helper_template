@@ -6,6 +6,9 @@ import {
   type OpeningFormSnapshot,
 } from './opening';
 
+import type { Setting } from '../settings';
+import { groupsMatch, mergeSettings } from '../setting-lore';
+
 const EXTRA_NAMESPACE = 'human_revision';
 const CHAT_LORE_ORDER = 14730;
 
@@ -92,6 +95,7 @@ export type ChatLoreMutation = {
   beforeEntries: WorldbookEntry[];
   worldbookCreated: boolean;
   expectedSpecs?: ChatLoreSpec[];
+  settings?: Setting[];
   replaceResult?: boolean;
 };
 
@@ -173,6 +177,8 @@ export async function verifyChatLoreMutation(
       entry => getManagedKind(entry) === spec.kind && entry.name === spec.name && entry.content === spec.content,
     ),
   );
+  if (mutation.settings?.length && !groupsMatch(entries, mutation.settings))
+    throw new Error('开局设定写入后不完整，请重试。');
   if (managedEntries.length !== specs.length || !contentMatches) {
     throw new Error(
       `Chat Lore 写后校验失败：受管条目 ${managedEntries.length}/${specs.length}，内容匹配=${String(contentMatches)}`,
@@ -223,8 +229,9 @@ export async function commitCurrentChatLore(snapshot: OpeningFormSnapshot): Prom
       beforeEntries,
       worldbookCreated: !knownWorldbooks.has(worldbookName),
       expectedSpecs,
+      settings: snapshot.构建设定 ?? [],
     };
-    const nextEntries = upsertChatLoreEntries(beforeEntries, expectedSpecs);
+    const nextEntries = mergeSettings(upsertChatLoreEntries(beforeEntries, expectedSpecs), snapshot.构建设定 ?? []);
     mutation.replaceResult = await createOrReplaceWorldbook(worldbookName, nextEntries, { render: 'immediate' });
     await settlePendingWorldbookWrite();
     logChatLorePhase('write-returned', {
@@ -319,11 +326,8 @@ export async function rollbackChatLoreMutation(mutation: ChatLoreMutation): Prom
     if (mutation.worldbookCreated && isWorldbookPresent(mutation.worldbookName)) {
       const entries = await getWorldbook(mutation.worldbookName);
       checkLoreChat(mutation.chatId);
-      if (
-        entries.some(
-          entry => !mutation.expectedSpecs?.some(spec => spec.name === entry.name && spec.content === entry.content),
-        )
-      )
+      const expected = [...mutation.expectedSpecs, ...mergeSettings([], mutation.settings ?? [])];
+      if (entries.some(entry => !expected.some(item => item.name === entry.name && item.content === entry.content)))
         throw new Error('新世界书中还有其他内容，已保留世界书和绑定。');
     }
   }

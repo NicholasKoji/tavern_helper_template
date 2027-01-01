@@ -387,62 +387,6 @@
           ]
         }
       }
-    },
-    "生效规则": {
-      "default": {},
-      "type": "object",
-      "properties": {
-        "世界规则": {
-          "default": {},
-          "type": "object",
-          "propertyNames": {
-            "type": "string",
-            "description": "规则名"
-          },
-          "additionalProperties": {
-            "type": "string",
-            "description": "规则内容"
-          }
-        },
-        "区域规则": {
-          "default": {},
-          "type": "object",
-          "propertyNames": {
-            "type": "string",
-            "description": "区域名"
-          },
-          "additionalProperties": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "description": "规则名"
-            },
-            "additionalProperties": {
-              "type": "string",
-              "description": "规则内容"
-            }
-          }
-        },
-        "个人规则": {
-          "default": {},
-          "type": "object",
-          "propertyNames": {
-            "type": "string",
-            "description": "对象名"
-          },
-          "additionalProperties": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "description": "规则名"
-            },
-            "additionalProperties": {
-              "type": "string",
-              "description": "规则内容"
-            }
-          }
-        }
-      }
     }
   }
 }

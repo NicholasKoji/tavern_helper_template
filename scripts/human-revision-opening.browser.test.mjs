@@ -77,6 +77,7 @@ const statusEntry = collect(path.join(statusRoot, 'App.vue'));
 const statusStyles = [
   styles[0],
   fs.readFileSync(path.join(statusRoot, 'global.css'), 'utf8').replace(/@import[^;]+;/g, ''),
+  ...styles.slice(0, openingStyleCount).filter(style => style.includes('.s-compose')),
   ...styles.splice(openingStyleCount),
 ];
 const browser = await chromium.launch({ headless: true });
@@ -113,7 +114,6 @@ try {
         },
         NPC序列: {},
         现实编辑器: {},
-        生效规则: {},
       });
       const cache = {};
       const mocks = {
@@ -167,6 +167,11 @@ try {
         return true;
       };
       window.getWorldbook = async () => window.__entries;
+      window.updateWorldbookWith = async (name, updater) => {
+        if (name !== window.__book) throw new Error('写错聊天');
+        window.__entries = await updater(window.__entries);
+        return window.__entries;
+      };
       window.createOrReplaceWorldbook = async (_, entries) => {
         window.__entries = entries;
         return true;
@@ -205,6 +210,27 @@ try {
           await new Promise(resolve => {
             window.__resolveAi = resolve;
           });
+        if (options.generation_id.startsWith('human-revision-setting-')) {
+          if (options.user_input === '失败测试') return '格式错误';
+          if (options.user_input === '取消测试')
+            await new Promise(resolve => {
+              window.__finishSetting = resolve;
+            });
+          if (options.user_input === '兼容测试' && options.json_schema) throw new Error('不支持结构化输出');
+          return JSON.stringify({
+            名称: '山谷',
+            简介: '山中的村庄',
+            知情边界: '只有村民知道上次来客',
+            开场线索: '雨后山道湿滑',
+            回应: '保留来客迷路的原因未知。',
+            改动: options.user_input.includes('改成年初')
+              ? [{ 操作: '改写', 编号: 2, 标题: '历史', 内容: '1986年初曾有来客。' }]
+              : [
+                  { 操作: '新增', 编号: 0, 标题: '来客', 内容: '每四十年有一名旅人误入。' },
+                  { 操作: '新增', 编号: 0, 标题: '历史', 内容: '1986年曾有来客。' },
+                ],
+          });
+        }
         if (options.generation_id.startsWith('human-revision-private-status-')) {
           const parts = options.json_schema.value.properties.可采用.properties.私密状态.required;
           const status = Object.fromEntries(
@@ -381,14 +407,6 @@ try {
       app.mount('#app');
       window.__mountStatus = () => {
         window.getLastMessageId = () => 1;
-        window.generateRaw = async options => {
-          window.__requests.push(options);
-          const count = options.json_schema?.value.properties.规则列表?.minItems;
-          if (!count) throw new Error('没有指定条数');
-          return JSON.stringify({
-            规则列表: Array.from({ length: count }, (_, i) => ({ 名称: '规则' + (i + 1), 内容: '内容' + (i + 1) })),
-          });
-        };
         app.unmount();
         state.value = window.__messages[0].data.stat_data;
         window.__status = state.value;
@@ -577,13 +595,37 @@ try {
   assert.equal(await button('确认开局').count(), 0);
   await visit('编辑器');
   assert.equal(await page.getByRole('switch').isChecked(), true);
-  await button('下一步 · 开场').click();
   assert.equal(await page.evaluate(() => window.__requests.length), beforeNav + 5);
+  const workshop = page.locator('section[aria-label="现实设定"]');
+  const input = workshop.locator('.s-compose textarea');
+  await workshop.getByRole('button', { name: '新增' }).click();
+  await input.fill('山村每四十年会有旅人误入。上一位在1986年来过。');
+  await button('AI 整理').click();
+  await button('保存到开局').waitFor();
+  await input.fill('把日期改成年初');
+  await button('AI 整理').click();
+  const editRequest = await page.evaluate(() => window.__requests.at(-1));
+  assert.equal(editRequest.json_schema.name, 'reality_setting');
+  assert.match(editRequest.ordered_prompts[0].content, /1986年曾有来客/);
+  await button('历史').click();
+  assert.match(await workshop.getByLabel('条目正文').inputValue(), /年初/);
+  await button('撤回整理').click();
+  assert.equal(await input.inputValue(), '把日期改成年初');
+  await button('AI 整理').click();
+  const download = page.waitForEvent('download');
+  await workshop.getByRole('button', { name: '导出' }).click();
+  const exported = await (await download).path();
+  assert.equal(JSON.parse(fs.readFileSync(exported, 'utf8')).设定.起点, '');
+  await button('保存到开局').click();
+  assert.equal(await page.evaluate(() => window.__book), null);
+  await button('下一步 · 开场').click();
   await button('挑选开场').click();
   await page.locator('.choice').first().waitFor();
   assert.equal(await page.locator('.choice').count(), 3);
   const brainstorm = await page.evaluate(() => window.__requests.at(-1));
   assert.equal(brainstorm.json_schema.name, 'opening_scenes');
+  assert.match(brainstorm.ordered_prompts[0].content, /雨后山道湿滑/);
+  assert.doesNotMatch(JSON.stringify(brainstorm), /1986年初|山谷|村民知道/);
   assert.match(brainstorm.ordered_prompts[0].content, /船厂搬迁.*方芸/);
   await sceneCapture('choices');
   await button('换一批').click();
@@ -677,6 +719,8 @@ try {
   assert.equal(request.overrides.chat_history.with_depth_entries, false);
   assert.equal(await page.locator('.preview-text').innerText(), '测试开场正文');
   const prompt = request.user_input;
+  assert.match(prompt, /雨后山道湿滑/);
+  assert.doesNotMatch(prompt, /1986年初|山谷|村民知道/);
   assert.match(prompt, /许舟还欠方芸两箱螺丝的钱/);
   assert.doesNotMatch(prompt, /周野|重名测试/);
   assert.match(prompt, /仅在海上可用/);
@@ -701,8 +745,9 @@ try {
   // Saving/restoring never needs a real Tavern write.
   page.once('dialog', dialog => dialog.accept('开场浏览器测试'));
   await page.getByRole('button', { name: '保存方案' }).click();
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('人间修订中:开场配置方案库:v5')));
-  assert.equal(saved.plans[0].schemaVersion, 5);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('人间修订中:开场配置方案库:v6')));
+  assert.equal(saved.plans[0].schemaVersion, 6);
+  assert.match(saved.plans[0].表单快照.构建设定[0].条目[1].内容, /1986年初/);
   assert.equal(saved.plans[0].表单快照.世界设定.length, 2);
   const cast = saved.plans[0].表单快照.重要角色;
   assert.deepEqual(
@@ -789,7 +834,7 @@ try {
   await button('重试保存').waitFor();
   assert.deepEqual(await page.evaluate(() => [window.__book, window.__entries.length, window.__messages.length]), [
     '测试会话',
-    2,
+    4,
     1,
   ]);
   await page.evaluate(() => {
@@ -803,7 +848,9 @@ try {
     saved: window.__saved,
   }));
   assert.equal(written.saved, true);
-  assert.equal(written.entries.length, 2);
+  assert.equal(written.entries.length, 4);
+  assert.match(written.entries[3].content, /1986年初/);
+  assert.doesNotMatch(JSON.stringify(written.messages), /生效规则|1986年初|山谷/);
   assert.equal(written.messages.length, 1);
   assert.match(written.messages[0].message, /^测试开场正文\n\n<UpdateVariable>/);
   assert.deepEqual(written.messages[0].data.stat_data.当前场景, {
@@ -834,89 +881,64 @@ try {
       await bar.screenshot({ path: process.env.STATUS_SCREENSHOT.replace('.png', '-' + key + '.png') });
   };
   assert.doesNotMatch(await bar.innerText(), /摘要|最近反馈|主角状态/);
-  assert.match(await bar.innerText(), /还没有生效的规则/);
+  const firstGroup = bar.locator('.s-item').first();
+  await firstGroup.waitFor();
+  assert.match(await bar.innerText(), /山谷/);
   await button('收起状态栏').click();
   assert.equal(await bar.locator('nav').isVisible(), false);
   await button('展开状态栏').click();
-  await button('修改规则').click();
-  await captureStatus('composer');
-  await button('生成 1 条规则').click();
-  await button('保存选中 1 条').waitFor();
-  const firstRuleRequest = await page.evaluate(() => window.__requests.at(-1));
-  assert.equal(firstRuleRequest.json_schema.value.properties.规则列表.maxItems, 1);
-  assert.equal(await page.evaluate(() => window.__changes), undefined);
-  await button('返回').click();
-  await button('自己写').click();
-  await button('区域').click();
-  assert.equal(await page.locator('.scope-input').inputValue(), '照相馆');
-  await button('老厂区').click();
-  await page.locator('.name-input').fill('测试规则');
-  await page.locator('.content-input').fill('在厂区生效。');
-  await button('再加一条').click();
-  await button('移除第 2 条').click();
+  await firstGroup.click();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await button('历史').click();
+  await captureStatus('编辑');
+  await workshop.getByLabel('设定名称').fill('洞天');
+  await workshop.getByLabel('启用这组设定').uncheck();
+  await button('写入聊天世界书').click();
+  await firstGroup.waitFor();
+  assert.match(await firstGroup.innerText(), /已暂停/);
+  assert.equal(await page.evaluate(() => window.__entries.filter(e => !e.enabled).length), 2);
+  await button('构建设定').click();
+  await input.fill('取消测试');
+  await button('AI 整理').click();
+  await button('停止').click();
+  await page.evaluate(() => window.__finishSetting());
+  assert.equal(await input.inputValue(), '取消测试');
+  await input.fill('失败测试');
+  await button('AI 整理').click();
+  await workshop.getByRole('alert').waitFor();
+  assert.equal(await input.inputValue(), '失败测试');
+  await input.fill('兼容测试');
+  await button('AI 整理').click();
+  await button('撤回整理').click();
+  assert.deepEqual(await page.evaluate(() => window.__requests.slice(-2).map(o => !!o.json_schema)), [true, false]);
+  await input.fill('今晚渡口加开一班船。');
+  await captureStatus('新增');
+  await button('保留原文').click();
+  await page.setViewportSize({ width: 288, height: 900 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 288);
-  await button('保存 1 条规则').click();
-  await button('修改规则').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__changes.map(op => op.path)), [
-    '/生效规则/区域规则/老厂区',
-    '/生效规则/区域规则/老厂区/测试规则',
-  ]);
-  await page.evaluate(() => {
-    window.__status.生效规则 = {
-      世界规则: { 记忆显影: '在自然光下冲印的照片会留下拍摄者最清晰的一段记忆。' },
-      区域规则: { 老厂区: { 共用暗房: '这里的暗房对所有居民开放。' } },
-      个人规则: { 许舟: { 潮汐听觉: '能听见下一次潮水的声音。' } },
-    };
-  });
-  await button('修改规则').click();
-  await button('个人').click();
-  await button('许舟').click();
-  await page.locator('#idea').fill('听见海声');
-  await button('5 条').click();
-  await button('减少一条').click();
-  await button('生成 4 条规则').waitFor();
-  await button('增加一条').click();
-  await button('生成 5 条规则').waitFor();
-  await button('3 条').click();
-  await button('生成 3 条规则').click();
-  await button('全不选').click();
-  assert.ok(await button('保存选中 0 条').isDisabled());
-  await button('全选').click();
-  await page.getByLabel('选中第 2 条').click();
-  await page.locator('.content-input').nth(2).fill('改写');
-  await captureStatus('batch');
-  const multi = await page.evaluate(() => window.__requests.at(-1));
-  assert.equal(multi.user_input, '听见海声');
-  assert.equal(multi.json_schema.value.properties.规则列表.maxItems, 3);
-  assert.match(multi.ordered_prompts[0].content, /3 条个人规则.*许舟/);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 288);
-  await button('保存选中 2 条').click();
-  await button('修改规则').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__changes), [
-    { op: 'insert', path: '/生效规则/个人规则/许舟/规则1', value: '内容1' },
-    { op: 'insert', path: '/生效规则/个人规则/许舟/规则3', value: '改写' },
-  ]);
-  await button('修改规则').click();
-  await bar.locator('nav button').last().click();
-  await captureStatus('existing');
-  await bar.locator('.record').filter({ hasText: '共用暗房' }).click();
-  await page.locator('.name-input').fill('临时暗房');
-  await button('保存修改').click();
-  await button('修改规则').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__changes.map(op => [op.op, op.path])), [
-    ['insert', '/生效规则/区域规则/老厂区/临时暗房'],
-    ['remove', '/生效规则/区域规则/老厂区/共用暗房'],
-  ]);
-  await button('修改规则').click();
-  await bar.locator('nav button').last().click();
-  await bar.locator('.record').first().click();
-  await button('删除').click();
+  await button('写入聊天世界书').click();
+  await bar.locator('.s-item').nth(1).waitFor();
+  assert.match(await page.evaluate(() => window.__entries[4].content), /第 1 楼之后.*[\s\S]*今晚渡口加开一班船/);
+  await firstGroup.click();
+  await workshop.getByLabel('启用这组设定').check();
+  await button('写入聊天世界书').click();
+  await firstGroup.waitFor();
+  assert.match(await firstGroup.innerText(), /洞天/);
+  assert.equal(await page.evaluate(() => window.__entries.every(e => e.enabled)), true);
+  await bar.locator('.s-item').nth(1).click();
+  await button('删除整组').click();
   await button('确认删除').click();
-  await button('修改规则').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__changes), [
-    { op: 'remove', path: '/生效规则/世界规则/记忆显影' },
-  ]);
-  await bar.locator('summary').first().click();
+  await firstGroup.waitFor();
+  assert.equal(await bar.locator('.s-item').count(), 1);
+  await workshop.getByLabel('导入设定文件').setInputFiles(exported);
+  await workshop.getByLabel('设定名称').waitFor();
+  assert.equal(await workshop.getByLabel('设定名称').inputValue(), '山谷');
+  await button('返回设定列表').click();
+  await button('放弃修改').click();
+  await firstGroup.waitFor();
+  assert.equal(await page.evaluate(() => window.__entries.length), 4);
+  assert.deepEqual(await page.evaluate(() => window.__entries.slice(0, 2)), written.entries.slice(0, 2));
+  assert.equal(await page.evaluate(() => window.__changes), undefined);
   for (const width of [288, 320, 390, 760, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [label, key] of [
@@ -962,7 +984,7 @@ try {
   await bar.locator('.profile-tabs button').last().click();
   assert.equal(await parts.count(), 9);
   assert.deepEqual(errors, []);
-  console.log('Status UI: PASS (opening profiles, rule patches, tabs, theme, NPC switch, 288–1280px)');
+  console.log('Status UI: PASS (opening profiles, chat settings, tabs, theme, NPC switch, 288–1280px)');
   console.log(
     'Opening UI: PASS (world, people, direct start, choices, custom, revision, locations, save/restore, four themes, 288–1280px)',
   );

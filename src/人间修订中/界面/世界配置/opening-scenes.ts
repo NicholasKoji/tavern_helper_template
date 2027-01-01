@@ -1,3 +1,4 @@
+import { openingClues } from '../settings';
 import { z } from 'zod';
 import {
   filledSnapshot,
@@ -91,6 +92,7 @@ export function scenePrompt(snapshot: OpeningFormSnapshot, name: string, count: 
   const people = 开局.不安排配角 ? [] : 开局.在场角色.map(i => 重要角色[i]?.姓名).filter(Boolean);
   const context = filledSnapshot({
     世界设定,
+    开场线索: openingClues(snapshot.构建设定),
     主角: 主角.启用
       ? { 姓名: name, 身份: 主角.身份与位置, 追求: 主角.追求, 补充设定: 主角.补充设定 }
       : '没有主角，玩家在故事外',
@@ -99,7 +101,7 @@ export function scenePrompt(snapshot: OpeningFormSnapshot, name: string, count: 
   });
   return `为文字角色扮演设计 ${count} 个第一幕的起点。先想人物此刻在做什么，给玩家留下可以接话或行动的空间，不预定后续发展，不代替主角选择。
 ${count === 3 ? '三幕从不同的人物关系、活动或场合切入，要有实质区别，不能只改地点、时刻或措辞。' : '只设计一幕。'}
-沿用世界背景的时代和当地生活。尊重玩家写下的所有细节，保留已指定的时间地点，只补全空白。年月日为有效日期（年 1 到 9999），24 小时制，时分都要填，均为纯数字字符串。三级地点从大到小相互包含。
+只使用人物此刻可知、可见的事实。不要用全知视角提前揭露秘密、指定未来遭遇或替未解现象补原因。沿用世界背景的时代和当地生活。尊重玩家写下的所有细节，保留已指定的时间地点，只补全空白。年月日为有效日期（年 1 到 9999），24 小时制，时分都要填，均为纯数字字符串。三级地点从大到小相互包含。
 在场角色只列现场重要角色的原名，不列主角、路人或未登记人物。${开局.不安排配角 || !cast.length ? '不安排任何重要配角到场，返回空数组。' : people.length ? '只能且必须让这些配角在场：' + people.join('、') : '按情境选择，可以没有配角在场。'}
 标题简短具体，初始情境用一两句描写眼前的事，别写成提问、任务、规则说明或完整正文。资料不足时自拟一个可信的小场景。
 已知情况：${JSON.stringify(context ?? {})}
